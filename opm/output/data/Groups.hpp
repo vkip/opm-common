@@ -264,9 +264,16 @@ namespace Opm { namespace data {
     class GroupAndNetworkValues {
     public:
         std::map<std::string, GroupData> groupData {};
+        // Production network (GPR, GPRB, ...).
         std::map<std::string, NodeData>  nodeData {};
         std::map<std::string, BranchData> branchData {};
         std::map<std::string, BranchData> convergedBranchData {};
+        // Gas and water injection networks (GNETINJE; GPRG / GPRW). Kept apart from the
+        // production network because the same group can be a node of all three.
+        std::map<std::string, NodeData>  gasInjNodeData {};
+        std::map<std::string, BranchData> gasInjBranchData {};
+        std::map<std::string, NodeData>  waterInjNodeData {};
+        std::map<std::string, BranchData> waterInjBranchData {};
 
         /// Time of the last general guide rate update, in seconds since
         /// the start of the simulation.  Nullopt if not known.
@@ -279,6 +286,10 @@ namespace Opm { namespace data {
             this->writeMap(this->nodeData, buffer);
             this->writeMap(this->branchData, buffer);
             this->writeMap(this->convergedBranchData, buffer);
+            this->writeMap(this->gasInjNodeData, buffer);
+            this->writeMap(this->gasInjBranchData, buffer);
+            this->writeMap(this->waterInjNodeData, buffer);
+            this->writeMap(this->waterInjBranchData, buffer);
 
             // A time is never negative, so a negative value means nullopt.
             buffer.write(this->guideRateLastUpdate.value_or(-1.0));
@@ -291,6 +302,10 @@ namespace Opm { namespace data {
             this->readMap(buffer, this->nodeData);
             this->readMap(buffer, this->branchData);
             this->readMap(buffer, this->convergedBranchData);
+            this->readMap(buffer, this->gasInjNodeData);
+            this->readMap(buffer, this->gasInjBranchData);
+            this->readMap(buffer, this->waterInjNodeData);
+            this->readMap(buffer, this->waterInjBranchData);
 
             // Like the maps, merge into existing values.  The time is the
             // earliest of the times read, and a buffer without a time does
@@ -313,6 +328,10 @@ namespace Opm { namespace data {
                 && (this->nodeData  == other.nodeData)
                 && (this->branchData == other.branchData)
                 && (this->convergedBranchData == other.convergedBranchData)
+                && (this->gasInjNodeData == other.gasInjNodeData)
+                && (this->gasInjBranchData == other.gasInjBranchData)
+                && (this->waterInjNodeData == other.waterInjNodeData)
+                && (this->waterInjBranchData == other.waterInjBranchData)
                 && (this->guideRateLastUpdate == other.guideRateLastUpdate);
         }
 
@@ -322,6 +341,10 @@ namespace Opm { namespace data {
             this->nodeData.clear();
             this->branchData.clear();
             this->convergedBranchData.clear();
+            this->gasInjNodeData.clear();
+            this->gasInjBranchData.clear();
+            this->waterInjNodeData.clear();
+            this->waterInjBranchData.clear();
             this->guideRateLastUpdate.reset();
         }
 
@@ -332,6 +355,10 @@ namespace Opm { namespace data {
             serializer(nodeData);
             serializer(branchData);
             serializer(convergedBranchData);
+            serializer(gasInjNodeData);
+            serializer(gasInjBranchData);
+            serializer(waterInjNodeData);
+            serializer(waterInjBranchData);
             serializer(guideRateLastUpdate);
         }
 
@@ -342,6 +369,10 @@ namespace Opm { namespace data {
                         {{"test_node", NodeData::serializationTestObject()}},
                         {{"test_branch", BranchData::serializationTestObject()}},
                         {{"test_converged_branch", BranchData::serializationTestObject()}},
+                        {{"test_gas_inj_node", NodeData::serializationTestObject()}},
+                        {{"test_gas_inj_branch", BranchData::serializationTestObject()}},
+                        {{"test_water_inj_node", NodeData::serializationTestObject()}},
+                        {{"test_water_inj_branch", BranchData::serializationTestObject()}},
                         123.456
                    };
         }
