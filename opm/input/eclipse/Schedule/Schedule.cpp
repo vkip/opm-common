@@ -738,7 +738,19 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
 
         const auto matches = Action::Result { false }.matches();
 
+        // Timing of the parts of the iteration (debug log in action mode).
+        using IterClock = std::chrono::steady_clock;
+        double t_log = 0.0, t_next = 0.0, t_kw = 0.0, t_derived = 0.0, t_tail = 0.0;
+        auto lap = IterClock::now();
+        const auto take = [&lap](double& acc)
+        {
+            const auto now = IterClock::now();
+            acc += std::chrono::duration<double>(now - lap).count();
+            lap = now;
+        };
+
         for (auto report_step = load_start; report_step < load_end; report_step++) {
+            lap = IterClock::now();
             std::size_t keyword_index = 0;
             const auto& block = this->m_sched_deck[report_step];
             auto time_type = block.time_type();
@@ -764,7 +776,9 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
                                        block.location().lineno));
                 }
             }
+            take(t_log);
             this->create_next(block);
+            take(t_next);
 
             std::set<std::string> connection_order_wells{};
             std::unordered_map<std::string, double> wpimult_global_factor;
@@ -870,6 +884,7 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
             // re-iteration of the rest of the schedule after every keyword
             // insertion from a PYACTION.
             const bool derived_work = (block.size() > 0) || (report_step == load_start);
+            take(t_kw);
 
             if (derived_work) {
                 this->updateICDScalingFactors();
@@ -903,6 +918,7 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
                 this->applyGlobalWPIMULT(wpimult_global_factor);
                 this->end_report(report_step);
             }
+            take(t_derived);
 
             if (this->must_write_rst_file(report_step)) {
                 this->restart_output.addRestartOutput(report_step);
@@ -911,7 +927,15 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
             if (!keepKeywords) {
                 this->m_sched_deck.clearKeywords(report_step);
             }
+            take(t_tail);
         } // for (auto report_step = load_start
+
+        if (log_to_debug) {
+            OpmLog::debug(fmt::format("Schedule iteration of report steps {}..{}: log {:.3f} s, "
+                                      "create_next {:.3f} s, keywords {:.3f} s, derived {:.3f} s, "
+                                      "restart/tail {:.3f} s", load_start, load_end - 1,
+                                      t_log, t_next, t_kw, t_derived, t_tail));
+        }
     }
 
     void Schedule::reportWellsWithoutControl(const WellControlTracker& well_controls,
@@ -2111,6 +2135,7 @@ File {} line {}.)", pattern, location.keyword, location.filename, location.linen
 
         ParseContext parseContext;
         ErrorGuard errors;
+        const auto t_apply_start = std::chrono::steady_clock::now();
         ScheduleGrid grid(this->completed_cells, this->completed_cells_lgr, this->completed_cells_lgr_map);
         SimulatorUpdate sim_update;
         std::unordered_map<std::string, double> wpimult_global_factor;
@@ -2163,7 +2188,9 @@ File {} line {}.)", pattern, location.keyword, location.filename, location.linen
 
         this->orderConnections(connection_order_wells);
         this->applyGlobalWPIMULT(wpimult_global_factor);
+        const auto t_kw_end = std::chrono::steady_clock::now();
         this->end_report(reportStep);
+        const auto t_end_report = std::chrono::steady_clock::now();
 
         if (reportStep < this->m_sched_deck.size() - 1) {
             this->iterateScheduleSection(reportStep + 1,
@@ -2178,6 +2205,13 @@ File {} line {}.)", pattern, location.keyword, location.filename, location.linen
             this->simUpdateFromPython->delayed_iteration =
                 SimulatorUpdate::DelayedIteration::Off;
         }
+        const auto t_iter = std::chrono::steady_clock::now();
+        OpmLog::debug(fmt::format("applyKeywords at report step {}: {} keywords {:.3f} s, "
+                                  "end_report {:.3f} s, iteration {:.3f} s",
+                                  reportStep, keywords.size(),
+                                  std::chrono::duration<double>(t_kw_end - t_apply_start).count(),
+                                  std::chrono::duration<double>(t_end_report - t_kw_end).count(),
+                                  std::chrono::duration<double>(t_iter - t_end_report).count()));
 
         this->simUpdateFromPython->append(sim_update);
     }
