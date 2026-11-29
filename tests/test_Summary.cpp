@@ -8800,6 +8800,42 @@ BOOST_AUTO_TEST_CASE(append_summary_state)
     BOOST_CHECK_EQUAL(st_both.get_region_var("FIPNUM", "ROIP", 3), 4000);
 }
 
+BOOST_AUTO_TEST_CASE(SummaryState_withoutConnectionAndSegmentValues)
+{
+    SummaryState st(TimeService::now());
+    st.update("FGPT", 100);
+    st.update_well_var("OP_1", "WOPR", 10);
+    st.update_well_var("OP_1", "WOPRL__1", 7);
+    st.set("WOPRL:OP_1:1", 7);
+    st.update_group_var("G1", "GOPR", 20);
+    st.update_region_var("FIPNUM", "ROIP", 3, 30);
+    st.update_conn_var("OP_1", "COPR", 42, 1);
+    st.update_conn_var("OP_1", "COPT", 42, 2);
+    st.update_segment_var("OP_1", "SOFR", 5, 3);
+
+    const auto copy = st.withoutConnectionAndSegmentValues();
+
+    BOOST_CHECK(!copy.has_conn_var("OP_1", "COPR", 42));
+    BOOST_CHECK(!copy.has_conn_var("OP_1", "COPT", 42));
+    BOOST_CHECK(!copy.has_segment_var("OP_1", "SOFR", 5));
+    BOOST_CHECK(!copy.has("COPR:OP_1:42"));
+    BOOST_CHECK(!copy.has("SOFR:OP_1:5"));
+
+    BOOST_CHECK_EQUAL(copy.get("FGPT"), 100);
+    BOOST_CHECK_EQUAL(copy.get_well_var("OP_1", "WOPR"), 10);
+    BOOST_CHECK_EQUAL(copy.get("WOPRL:OP_1:1"), 7);
+    BOOST_CHECK_EQUAL(copy.get_group_var("G1", "GOPR"), 20);
+    BOOST_CHECK_EQUAL(copy.get_region_var("FIPNUM", "ROIP", 3), 30);
+    BOOST_CHECK_EQUAL(copy.get_elapsed(), st.get_elapsed());
+    BOOST_CHECK_EQUAL(copy.size(), st.size() - 3);
+
+    // Receivers append the copy.
+    SummaryState other(TimeService::now());
+    other.append(copy);
+    BOOST_CHECK_EQUAL(other.get("FGPT"), 100);
+    BOOST_CHECK(!other.has("SOFR:OP_1:5"));
+}
+
 BOOST_AUTO_TEST_SUITE_END() // Summary_State
 
 // ====================================================================
