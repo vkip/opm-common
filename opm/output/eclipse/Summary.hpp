@@ -328,6 +328,23 @@ public:
               const DynamicSimulatorState& values,
               SummaryState&                summary_state) const;
 
+    /// Calculate summary vector values, optionally without the connection
+    /// and segment rates, ratios and pressures that only restart files
+    /// use (cumulative totals are always calculated).
+    ///
+    /// \param[in] restart_only_vectors Whether to calculate the values that
+    /// only restart file output needs.  Must be true at every time step
+    /// whose summary state goes into a restart file.
+    void eval(const int                    report_step,
+              const double                 secs_elapsed,
+              const DynamicSimulatorState& values,
+              SummaryState&                summary_state,
+              const bool                   restart_only_vectors) const;
+
+    /// Whether any UDQ or ACTIONX condition uses connection or segment
+    /// level summary values.
+    bool udqOrActionUsesConnectionOrSegmentValues() const;
+
     /// Write all current summary vector buffers to output files.
     ///
     /// \param[in] is_final_summary Whether or not this is the final summary

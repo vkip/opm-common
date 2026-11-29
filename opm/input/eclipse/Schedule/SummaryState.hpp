@@ -136,6 +136,8 @@ public:
     const std::vector<std::string>& groups() const;
     std::vector<std::string> groups(const std::string& var) const;
     void append(const SummaryState& buffer);
+    // A copy without connection and segment values.
+    SummaryState withoutConnectionAndSegmentValues() const;
     const_iterator begin() const;
     const_iterator end() const;
     std::size_t num_wells() const;

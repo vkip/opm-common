@@ -41,6 +41,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <fmt/format.h>
@@ -910,6 +911,37 @@ namespace Opm
         for (const auto& [var, vals] : buffer.region_values) {
             this->region_values.insert_or_assign(var, vals);
         }
+    }
+
+    SummaryState SummaryState::withoutConnectionAndSegmentValues() const
+    {
+        // Their keys in 'values' are "VAR:WELL:NUMBER".
+        std::unordered_set<std::string_view> vars;
+        for (const auto& conn : this->conn_values) {
+            vars.insert(conn.first);
+        }
+        for (const auto& seg : this->segment_values) {
+            vars.insert(seg.first);
+        }
+
+        auto copy = SummaryState { this->sim_start, this->udq_undefined };
+        copy.elapsed = this->elapsed;
+        for (const auto& [key, value] : this->values) {
+            const auto colon = key.find(':');
+            if ((colon != std::string::npos)
+                && (std::count(key.begin() + colon + 1, key.end(), ':') == 1)
+                && vars.contains(std::string_view{key}.substr(0, colon)))
+            {
+                continue;
+            }
+            copy.values.emplace(key, value);
+        }
+        copy.well_values = this->well_values;
+        copy.m_wells = this->m_wells;
+        copy.group_values = this->group_values;
+        copy.m_groups = this->m_groups;
+        copy.region_values = this->region_values;
+        return copy;
     }
 
     SummaryState::const_iterator SummaryState::begin() const
