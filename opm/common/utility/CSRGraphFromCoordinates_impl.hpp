@@ -189,10 +189,15 @@ Connections::applyVertexMerges(const std::unordered_map<VertexID, VertexID>& ver
         j_.resize(write_pos);
     }
 
-    // Create compact vertex numbering
+    // Create compact vertex numbering.  This includes merged vertices left
+    // without connections, e.g., when a vertex group comprises an entire
+    // connected component of the graph.
     std::set<VertexID> sorted_unique_vertices;
     sorted_unique_vertices.insert(i_.begin(), i_.end());
     sorted_unique_vertices.insert(j_.begin(), j_.end());
+    for (VertexID vertex = 0; vertex <= max_original_vertex_id; ++vertex) {
+        sorted_unique_vertices.insert(findMergedVertexID(vertex, vertex_merges));
+    }
 
     // Generate direct mapping from old to compact vertex IDs
     std::unordered_map<VertexID, VertexID> vertex_map;
