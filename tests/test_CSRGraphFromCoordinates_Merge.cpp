@@ -94,6 +94,57 @@ BOOST_AUTO_TEST_CASE(Linear_4x1x1_Symmetric_Multiple_Add_Single_Merge)
     }
 }
 
+BOOST_AUTO_TEST_CASE(Merge_Entire_Component_Into_Isolated_Vertex)
+{
+    auto graph = CSRGraph{};
+
+    // +-----+-----+-----+-----+   +-----+-----+
+    // |  0  |  1  |  2  |  3  |   |  4  |  5  |
+    // +-----+-----+-----+-----+   +-----+-----+
+
+    for (auto i = 0; i < 4 - 1; ++i) {
+        graph.addConnection(i, i + 1);
+        graph.addConnection(i + 1, i);
+    }
+
+    graph.addConnection(4, 5);
+    graph.addConnection(5, 4);
+
+    // Group vertices 4,5 together - they become a single vertex without
+    // connections.
+    graph.addVertexGroup({4, 5});
+
+    // +-----+-----+-----+-----+   +-----------+
+    // |  0  |  1  |  2  |  3  |   |     4     |
+    // +-----+-----+-----+-----+   +-----------+
+    //
+    // => CSR: IA = [ 0,   1,     3,     5,  6, 6 ]
+    //         JA = [ 1  | 0, 2 | 1, 3 | 2 |   ]
+
+    graph.compress(graph.applyVertexMerges());
+
+    BOOST_CHECK_EQUAL(graph.numVertices(), std::size_t{5});
+    BOOST_CHECK_EQUAL(graph.numEdges(), std::size_t{6});
+
+    {
+        const auto& ia = graph.startPointers();
+        const auto expect = std::vector { 0, 1, 3, 5, 6, 6 };
+        BOOST_CHECK_EQUAL_COLLECTIONS(ia.begin(), ia.end(), expect.begin(), expect.end());
+    }
+
+    {
+        const auto& ja = graph.columnIndices();
+        const auto expect = std::vector { 1, 0, 2, 1, 3, 2 };
+        BOOST_CHECK_EQUAL_COLLECTIONS(ja.begin(), ja.end(), expect.begin(), expect.end());
+    }
+
+    for (auto v = 0; v < 4; ++v) {
+        BOOST_CHECK_EQUAL(graph.getFinalVertexID(v), v);
+    }
+    BOOST_CHECK_EQUAL(graph.getFinalVertexID(4), 4);
+    BOOST_CHECK_EQUAL(graph.getFinalVertexID(5), 4);
+}
+
 BOOST_AUTO_TEST_CASE(Linear_7x1x1_Two_Disjoint_Merges)
 {
     auto graph = CSRGraph{};
