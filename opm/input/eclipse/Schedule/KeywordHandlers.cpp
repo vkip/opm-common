@@ -296,6 +296,27 @@ void handleSUMTHIN(HandlerContext& handlerContext)
     handlerContext.state().update_sumthin( value );
 }
 
+void handleWLIMTOL(HandlerContext& handlerContext)
+{
+    const auto tolerance = handlerContext.keyword.getRecord(0).getItem(0).get<double>(0);
+    if (tolerance < 0.0) {
+        throw OpmInputError(fmt::format("The tolerance fraction must not be negative, "
+                                        "got {}", tolerance),
+                            handlerContext.keyword.location());
+    }
+    handlerContext.state().update_wlimtol(tolerance);
+}
+
+void handleWORKLIM(HandlerContext& handlerContext)
+{
+    const auto duration = handlerContext.keyword.getRecord(0).getItem(0).getSIDouble(0);
+    if (duration < 0.0) {
+        throw OpmInputError("The workover duration must not be negative",
+                            handlerContext.keyword.location());
+    }
+    handlerContext.state().update_worklim(duration);
+}
+
 void handleTUNING(HandlerContext& handlerContext)
 {
     using Kw = ParserKeywords::TUNING;
@@ -550,6 +571,8 @@ KeywordHandlers::KeywordHandlers()
         { "TUNINGDP", &handleTUNINGDP   },
         { "VFPINJ"  , &handleVFPINJ     },
         { "VFPPROD" , &handleVFPPROD    },
+        { "WLIMTOL" , &handleWLIMTOL    },
+        { "WORKLIM" , &handleWORKLIM    },
     }
 {
     for (const auto& handlerFactory : {getGasLiftOptHandlers,

@@ -639,6 +639,7 @@ Well Well::serializationTestObject()
     result.well_inj_mult = InjMult::serializationTestObject();
     result.m_filter_concentration = UDAValue::serializationTestObject();
     result.m_filter_conc_basis = FilterConcBasis::RESERVOIR;
+    result.m_thp_workover = THPWorkover::CONP;
     result.lgr_tag = "LGR-test";
     result.ref_type = WellRefinementType::LGR;
     return result;
@@ -2409,6 +2410,7 @@ bool Well::operator==(const Well& data) const
         && (this->well_inj_mult == data.well_inj_mult)
         && (this->m_filter_concentration == data.m_filter_concentration)
         && (this->m_filter_conc_basis == data.m_filter_conc_basis)
+        && (this->m_thp_workover == data.m_thp_workover)
         && (this->lgr_tag == data.lgr_tag)
         && (this->ref_type == data.ref_type)
 
@@ -2526,6 +2528,51 @@ void Opm::Well::setFilterConcBasis(const FilterConcBasis basis)
 Opm::Well::FilterConcBasis Opm::Well::getFilterConcBasis() const
 {
     return this->m_filter_conc_basis;
+}
+
+bool Opm::Well::updateTHPWorkover(const THPWorkover workover)
+{
+    if (this->m_thp_workover == workover) {
+        return false;
+    }
+
+    this->m_thp_workover = workover;
+    return true;
+}
+
+Opm::Well::THPWorkover Opm::Well::getTHPWorkover() const
+{
+    return this->m_thp_workover;
+}
+
+Opm::Well::THPWorkover
+Opm::Well::thpWorkoverFromString(const std::string& str)
+{
+    if (str == "NONE") {
+        return THPWorkover::NONE;
+    }
+    if (str == "CON") {
+        return THPWorkover::CON;
+    }
+    if (str == "+CON") {
+        return THPWorkover::CONP;
+    }
+    if (str == "PLUG") {
+        return THPWorkover::PLUG;
+    }
+    throw std::invalid_argument(fmt::format("Unknown THP workover procedure '{}', "
+                                            "expected NONE, CON, +CON or PLUG", str));
+}
+
+std::string Opm::Well::thpWorkoverToString(const THPWorkover workover)
+{
+    switch (workover) {
+    case THPWorkover::NONE: return "NONE";
+    case THPWorkover::CON:  return "CON";
+    case THPWorkover::CONP: return "+CON";
+    case THPWorkover::PLUG: return "PLUG";
+    }
+    throw std::invalid_argument("Unhandled THP workover procedure");
 }
 
 Opm::Well::FilterConcBasis

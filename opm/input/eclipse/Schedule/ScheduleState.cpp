@@ -344,6 +344,22 @@ void ScheduleState::update_sumthin(double sumthin) {
         this->m_sumthin = sumthin;
 }
 
+double ScheduleState::wlimtol() const {
+    return this->m_wlimtol;
+}
+
+void ScheduleState::update_wlimtol(const double tolerance) {
+    this->m_wlimtol = tolerance;
+}
+
+double ScheduleState::worklim() const {
+    return this->m_worklim;
+}
+
+void ScheduleState::update_worklim(const double duration) {
+    this->m_worklim = duration;
+}
+
 void ScheduleState::update_lgr_active(const std::string& lgr_name, const bool active)
 {
     this->m_lgr_active.insert_or_assign(lgr_name, active);
@@ -418,6 +434,8 @@ bool ScheduleState::operator==(const ScheduleState& other) const {
         && this->vfpinj == other.vfpinj
         && this->gptable == other.gptable
         && this->m_sumthin == other.m_sumthin
+        && this->m_wlimtol == other.m_wlimtol
+        && this->m_worklim == other.m_worklim
         && this->m_lgr_active == other.m_lgr_active
         && this->next_tstep == other.next_tstep
         && this->m_rptonly == other.m_rptonly
@@ -445,6 +463,8 @@ ScheduleState ScheduleState::serializationTestObject() {
     ts.target_wellpi = {{"WELL1", 1000}, {"WELL2", 2000}};
 
     ts.m_sumthin = 12.345;
+    ts.m_wlimtol = 0.25;
+    ts.m_worklim = 86400.0;
     ts.m_rptonly = true;
 
     ts.bhp_defaults.update( BHPDefaults::serializationTestObject() );

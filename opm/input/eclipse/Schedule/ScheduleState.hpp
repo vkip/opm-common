@@ -521,6 +521,16 @@ namespace Opm {
         const std::optional<double>& sumthin() const;
         void update_sumthin(double sumthin);
 
+        /// Tolerance fraction for limit violations (WLIMTOL), 1.0e20 if not
+        /// given.
+        double wlimtol() const;
+        void update_wlimtol(double tolerance);
+
+        /// Time taken by each automatic workover (WORKLIM) in seconds, zero
+        /// if not given.
+        double worklim() const;
+        void update_worklim(double duration);
+
         /// Switch a named local grid refinement on or off (LGRON / LGROFF).
         void update_lgr_active(const std::string& lgr_name, bool active);
 
@@ -753,6 +763,8 @@ namespace Opm {
             serializer(m_message_limits);
             serializer(m_whistctl_mode);
             serializer(m_sumthin);
+            serializer(m_wlimtol);
+            serializer(m_worklim);
             serializer(this->m_rptonly);
             serializer(m_lgr_active);
         }
@@ -778,6 +790,8 @@ namespace Opm {
         MessageLimits m_message_limits{};
         WellProducerCMode m_whistctl_mode = WellProducerCMode::CMODE_UNDEFINED;
         std::optional<double> m_sumthin{};
+        double m_wlimtol{1.0e20};
+        double m_worklim{0.0};
         bool m_rptonly{false};
         std::map<std::string, bool> m_lgr_active{};
     };

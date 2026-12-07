@@ -7,7 +7,8 @@
   "items": [
     {
       "name": "LIMIT",
-      "value_type": "DOUBLE"
+      "value_type": "DOUBLE",
+      "dimension": "Time"
     }
   ]
 }

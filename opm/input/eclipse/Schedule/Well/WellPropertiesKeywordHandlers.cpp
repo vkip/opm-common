@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <string>
 #include <vector>
@@ -798,6 +799,35 @@ void handleWVFPEXP(HandlerContext& handlerContext)
     }
 }
 
+void handleWORKTHP(HandlerContext& handlerContext)
+{
+    using Kw = ParserKeywords::WORKTHP;
+
+    for (const auto& record : handlerContext.keyword) {
+        const std::string& wellNamePattern = record.getItem<Kw::WELL_NAME>().getTrimmedString(0);
+        const auto well_names = handlerContext.wellNames(wellNamePattern, true);
+        if (well_names.empty()) {
+            handlerContext.invalidNamePattern(wellNamePattern);
+        }
+
+        const auto& procedure = record.getItem<Kw::WORK_OVER_PROCEDURE>().getTrimmedString(0);
+        Well::THPWorkover workover{};
+        try {
+            workover = Well::thpWorkoverFromString(procedure);
+        }
+        catch (const std::invalid_argument& e) {
+            throw OpmInputError(e.what(), handlerContext.keyword.location());
+        }
+
+        for (const auto& well_name : well_names) {
+            auto well = handlerContext.state().wells.get(well_name);
+            if (well.updateTHPWorkover(workover)) {
+                handlerContext.state().wells.update(std::move(well));
+            }
+        }
+    }
+}
+
 void handleWWPAVE(HandlerContext& handlerContext)
 {
     using Kw = ParserKeywords::WWPAVE;
@@ -867,6 +897,7 @@ getWellPropertiesHandlers()
         { "WINJMULT", &handleWINJMULT },
         { "WINJTEMP", &handleWINJTEMP },
         { "WMICP"   , &handleWMICP    },
+        { "WORKTHP" , &handleWORKTHP  },
         { "WPIMULT" , &handleWPIMULT  },
         { "WPMITAB" , &handleWPMITAB  },
         { "WPOLYMER", &handleWPOLYMER },

@@ -24,6 +24,7 @@
 #include <opm/input/eclipse/Parser/ErrorGuard.hpp>
 
 #include <opm/common/utility/TimeService.hpp>
+#include <opm/common/utility/OpmInputError.hpp>
 
 #include <opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquifers.hpp>
 #include <opm/input/eclipse/EclipseState/EclipseState.hpp>
@@ -33,6 +34,7 @@
 #include <opm/input/eclipse/Python/Python.hpp>
 
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
+#include <opm/input/eclipse/Schedule/ScheduleState.hpp>
 #include <opm/input/eclipse/Schedule/ScheduleTypes.hpp>
 #include <opm/input/eclipse/Schedule/SummaryState.hpp>
 #include <opm/input/eclipse/Schedule/UDQ/UDQActive.hpp>
@@ -56,6 +58,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 using namespace Opm;
@@ -2169,4 +2172,152 @@ END
             BOOST_FAIL("Unexpected WCYCLE entry with name " + entry.first);
         }
     }
+}
+
+namespace {
+
+std::string workthpDeck(const std::string& schedule)
+{
+    return R"(RUNSPEC
+OIL
+WATER
+
+DIMENS
+10 10 3 /
+GRID
+DXV
+10*100.0 /
+DYV
+10*100.0 /
+DZV
+3*5.0 /
+DEPTHZ
+121*2000 /
+PERMX
+300*100.0 /
+COPY
+PERMX PERMY /
+PERMX PERMZ /
+/
+PORO
+300*0.3 /
+SCHEDULE
+
+WELSPECS
+ 'P1' 'G' 10 10 1* 'OIL' /
+ 'P2' 'G'  1  1 1* 'OIL' /
+ 'I'  'G'  5  5 1* 'WATER' /
+/
+COMPDAT
+ 'P1' 10 10 1 3 'OPEN' /
+ 'P2'  1  1 1 3 'OPEN' /
+ 'I'   5  5 1 3 'OPEN' /
+/
+)" + schedule;
+}
+
+} // Anonymous namespace
+
+BOOST_AUTO_TEST_CASE(WORKTHP_Procedures)
+{
+    const auto deck = Parser{}.parseString(workthpDeck(R"(
+TSTEP
+ 10.0 /
+
+WORKTHP
+ 'P*' 'CON' /
+/
+
+TSTEP
+ 10.0 /
+
+WORKTHP
+ 'P2' '+CON' /
+ 'I'  /
+/
+
+TSTEP
+ 10.0 /
+END
+)"));
+
+    const auto es    = EclipseState { deck };
+    const auto sched = Schedule { deck, es };
+
+    using WO = Well::THPWorkover;
+
+    BOOST_CHECK(sched.getWell("P1", 0).getTHPWorkover() == WO::NONE);
+    BOOST_CHECK(sched.getWell("P2", 0).getTHPWorkover() == WO::NONE);
+
+    BOOST_CHECK(sched.getWell("P1", 1).getTHPWorkover() == WO::CON);
+    BOOST_CHECK(sched.getWell("P2", 1).getTHPWorkover() == WO::CON);
+    BOOST_CHECK(sched.getWell("I" , 1).getTHPWorkover() == WO::NONE);
+
+    BOOST_CHECK(sched.getWell("P1", 2).getTHPWorkover() == WO::CON);
+    BOOST_CHECK(sched.getWell("P2", 2).getTHPWorkover() == WO::CONP);
+    BOOST_CHECK(sched.getWell("I" , 2).getTHPWorkover() == WO::NONE);
+}
+
+BOOST_AUTO_TEST_CASE(WORKTHP_String_Conversion)
+{
+    using WO = Well::THPWorkover;
+
+    for (const auto workover : { WO::NONE, WO::CON, WO::CONP, WO::PLUG }) {
+        BOOST_CHECK(Well::thpWorkoverFromString(Well::thpWorkoverToString(workover)) == workover);
+    }
+
+    BOOST_CHECK_EQUAL(Well::thpWorkoverToString(WO::CONP), "+CON");
+    BOOST_CHECK_THROW(Well::thpWorkoverFromString("WELL"), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(WORKTHP_Invalid_Procedure)
+{
+    const auto deck = Parser{}.parseString(workthpDeck(R"(
+WORKTHP
+ 'P1' 'WELL' /
+/
+
+TSTEP
+ 10.0 /
+END
+)"));
+
+    const auto es = EclipseState { deck };
+    BOOST_CHECK_THROW(Schedule(deck, es), OpmInputError);
+}
+
+BOOST_AUTO_TEST_CASE(WLIMTOL_WORKLIM)
+{
+    const auto deck = Parser{}.parseString(workthpDeck(R"(
+TSTEP
+ 10.0 /
+
+WLIMTOL
+ 0.2 /
+
+WORKLIM
+ 5.0 /
+
+TSTEP
+ 10.0 /
+
+WORKLIM
+ 0.0 /
+
+TSTEP
+ 10.0 /
+END
+)"));
+
+    const auto es    = EclipseState { deck };
+    const auto sched = Schedule { deck, es };
+
+    BOOST_CHECK_CLOSE(sched[0].wlimtol(), 1.0e20, 1.0e-8);
+    BOOST_CHECK_EQUAL(sched[0].worklim(), 0.0);
+
+    BOOST_CHECK_CLOSE(sched[1].wlimtol(), 0.2, 1.0e-8);
+    BOOST_CHECK_CLOSE(sched[1].worklim(), 5.0 * unit::day, 1.0e-8);
+
+    BOOST_CHECK_CLOSE(sched[2].wlimtol(), 0.2, 1.0e-8);
+    BOOST_CHECK_EQUAL(sched[2].worklim(), 0.0);
 }

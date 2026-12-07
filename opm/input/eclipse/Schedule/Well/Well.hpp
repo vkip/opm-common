@@ -99,6 +99,19 @@ public:
     static std::string filterConcBasisToString(FilterConcBasis basis);
 
     /*
+     * Workover procedure (WORKTHP) performed when a production well
+     * cannot flow at its THP limit.
+     */
+    enum class THPWorkover {
+        NONE,
+        CON,  // CON: close the connection with the largest water cut
+        CONP, // +CON: as CON, and also close all connections below it
+        PLUG,
+    };
+    static THPWorkover thpWorkoverFromString(const std::string& str);
+    static std::string thpWorkoverToString(THPWorkover workover);
+
+    /*
       The elements in this enum are used as bitmasks to keep track
       of which controls are present, i.e. the 2^n structure must
       be intact.
@@ -659,6 +672,8 @@ public:
     double evalFilterConc(const SummaryState& summary_sate) const;
     void setFilterConcBasis(FilterConcBasis basis);
     FilterConcBasis getFilterConcBasis() const;
+    bool updateTHPWorkover(THPWorkover workover);
+    THPWorkover getTHPWorkover() const;
     bool applyGlobalWPIMULT(double scale_factor);
     void addWellSegmentsFromLengthsAndDepths(const std::vector<std::pair<double, double>>& lengths_and_depths, double diameter, const KeywordLocation& location);
 
@@ -745,6 +760,7 @@ public:
         serializer(well_inj_mult);
         serializer(m_filter_concentration);
         serializer(m_filter_conc_basis);
+        serializer(m_thp_workover);
     }
 
 private:
@@ -822,6 +838,7 @@ private:
     UDAValue m_filter_concentration{};
 
     FilterConcBasis m_filter_conc_basis{FilterConcBasis::SURFACE};
+    THPWorkover m_thp_workover{THPWorkover::NONE};
 
     bool replaceConnections(std::shared_ptr<WellConnections> connections,
                             bool force,
