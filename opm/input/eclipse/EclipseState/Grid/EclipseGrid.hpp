@@ -85,6 +85,13 @@ namespace Opm {
                     const std::vector<double>& zcorn ,
                     const int * actnum = nullptr);
 
+        // The user-declared destructor suppresses the implicit move
+        // operations, so declare them explicitly.  Otherwise std::move()
+        // of a grid silently copies all of its Cartesian-sized arrays.
+        EclipseGrid(const EclipseGrid&) = default;
+        EclipseGrid(EclipseGrid&&) = default;
+        EclipseGrid& operator=(const EclipseGrid&) = default;
+        EclipseGrid& operator=(EclipseGrid&&) = default;
         virtual ~EclipseGrid() = default;
 
         /// EclipseGrid ignores ACTNUM in Deck, and therefore needs ACTNUM
@@ -492,7 +499,9 @@ namespace Opm {
         /// Apply the block's own MINPV: a refined cell takes its share of the
         /// father's pore volume by volume, and drops out below the threshold.
         ///
+        /// @param father Father grid.
         /// @param fatherPorv Cartesian-sized pore volume of the father grid.
+        /// @param minpv Minimum pore volume threshold, in the same units as fatherPorv.
         void applyBlockMinpv(const EclipseGrid& father,
                              const std::vector<double>& fatherPorv,
                              double minpv);
@@ -554,9 +563,6 @@ namespace Opm {
           return m_columns;
         }
 
-        void setPillarsFromBoxLayer(bool fromBox) { m_pillarsFromBoxLayer = fromBox; }
-
-
         /**
          * @brief Sets Local Grid Refinement for the EclipseGridLGR.
          *
@@ -588,7 +594,6 @@ namespace Opm {
         std::array<int, 3> low_fatherIJK {};
         std::array<int, 3> up_fatherIJK {};
         std::array<Carfin::RefinedColumns, 3> m_columns {};
-        bool m_pillarsFromBoxLayer{false};
         double m_minpv_removed_porv{0.0};
         double m_minpv_total_porv{0.0};
 

@@ -10,6 +10,11 @@
       "name": "FLUX_BASENAME",
       "value_type": "STRING",
       "default": ""
+    },
+    {
+      "name": "CONTINUE_BEYOND_DATA",
+      "value_type": "STRING",
+      "default": "YES"
     }
   ]
 }

@@ -177,6 +177,31 @@ BOOST_AUTO_TEST_CASE(LoadRST) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(RestartWellTestClosureTime)
+{
+    Parser parser;
+    const auto deck = parser.parseFile("SPE1CASE2.DATA");
+    const EclipseState es(deck);
+    auto file = std::make_shared<EclIO::ERst>("SPE1CASE2.X0060");
+    auto view = std::make_shared<EclIO::RestartFileView>(std::move(file), 60);
+    auto rst = RestartIO::RstState::load(std::move(view), es.runspec(), parser);
+    BOOST_REQUIRE(!rst.wells.empty());
+    auto& well = rst.wells.front();
+    WellTestState original;
+    original.close_well(well.name, WellTestConfig::Reason::GROUP, 123.0);
+    const auto encoded = original.restart_well(WellTestConfig{}, well.name);
+    BOOST_REQUIRE(encoded.has_value());
+    well.wtest_close_reason = encoded->close_reason;
+    rst.header.hour = 11;
+    rst.header.minute = 22;
+    rst.header.microsecond = 30 * 1000000;
+    const auto start = es.runspec().start_time();
+    WellTestState restored(start, rst);
+    BOOST_CHECK(restored.well_is_closed(well.name));
+    BOOST_CHECK_EQUAL(restored.lastTestTime(well.name), std::chrono::duration<double>(rst.header.sim_time() - start).count());
+    BOOST_CHECK_GT(restored.lastTestTime(well.name), 0.0);
+}
+
 namespace {
 
 std::tuple<Schedule, Schedule, RestartIO::RstState>
@@ -1294,6 +1319,64 @@ TSTEP
             // Writing the restored run again restores the same time.
             const auto& [again, again_state] = restore(action, rst_run_time, restart_step + 1);
             BOOST_CHECK(again_state.run_time(again) == rst_run_time);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(RestartActionMinWait)
+{
+    WorkArea work {};
+
+    // Minimum waits in days, all but the last off in single precision.
+    for (const auto* min_wait : { "0.1", "0.3", "0.7", "0.3333333", "1.0E-3", "30" }) {
+        BOOST_TEST_CONTEXT("MIN_WAIT " << min_wait) {
+            const auto schedule = fmt::format(R"(WELSPECS
+  'OP1' 'G1' 1 1 1* 'OIL' /
+/
+
+COMPDAT
+  'OP1' 1 1 1 2 'OPEN' /
+/
+
+WCONPROD
+  'OP1' 'OPEN' 'ORAT' 100 4* 50 /
+/
+
+ACTIONX
+  'A' 10 {} /
+  YEAR >= 2000 /
+/
+
+WCONPROD
+  'OP1' 'OPEN' 'ORAT' 50 4* 50 /
+/
+
+ENDACTIO
+
+TSTEP
+  2*1.0 /
+)", min_wait);
+
+            write_file("BASE.DATA", time_of_day_deck("", schedule));
+
+            // 'A' runs at the restart time, so it is not evaluated when
+            // the restart file is written.
+            const auto deck = Parser{}.parseFile("BASE.DATA");
+            const auto es = EclipseState { deck };
+            const auto sched = Schedule { deck, es, std::make_shared<Python>() };
+
+            auto state = Action::State {};
+            state.add_run(sched[1].actions()["A"], sched.simTime(1), Action::Result { true });
+
+            write_restart_file("BASE", 1, state);
+            write_file("RESTART.DATA",
+                       time_of_day_deck("RESTART\n  'BASE' 1 /\n", "SKIPREST\n\n" + schedule));
+
+            const auto& [base, restarted, rst_state] =
+                load_schedule_pair("BASE.DATA", "RESTART.DATA", "BASE.X0001", 1);
+
+            BOOST_CHECK_EQUAL(restarted[1].actions()["A"].min_wait(),
+                              base[1].actions()["A"].min_wait());
         }
     }
 }

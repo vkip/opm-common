@@ -98,8 +98,8 @@ public:
         using Evaluation = EvaluationT;
 
     public:
-        explicit ParameterCache(unsigned regionIdx = 0)
-            : regionIdx_(regionIdx)
+        explicit ParameterCache(unsigned pvtRegionIdx = 0)
+            : pvtRegionIdx_(pvtRegionIdx)
         {
         }
 
@@ -107,37 +107,29 @@ public:
          * \brief Copy the data which is not dependent on the type of the Scalars from
          *        another parameter cache.
          *
-         * For the black-oil parameter cache this means that the region index must be
+         * For the black-oil parameter cache this means that the PVT region index must be
          * copied.
          */
         template <class OtherCache>
         void assignPersistentData(const OtherCache& other)
         {
-            regionIdx_ = other.regionIndex();
+            pvtRegionIdx_ = other.pvtRegionIndex();
         }
 
         /*!
-         * \brief Return the index of the region which should be used to determine the
-         *        thermodynamic properties
-         *
-         * This is only required because "oil" and "gas" are pseudo-components, i.e. for
-         * more comprehensive equations of state there would only be one "region".
+         * \brief Return the PVT region used for the fluid properties.
          */
-        unsigned regionIndex() const
-        { return regionIdx_; }
+        unsigned pvtRegionIndex() const
+        { return pvtRegionIdx_; }
 
         /*!
-         * \brief Set the index of the region which should be used to determine the
-         *        thermodynamic properties
-         *
-         * This is only required because "oil" and "gas" are pseudo-components, i.e. for
-         * more comprehensive equations of state there would only be one "region".
+         * \brief Set the PVT region used for the fluid properties.
          */
-        void setRegionIndex(unsigned val)
-        { regionIdx_ = val; }
+        void setPvtRegionIndex(unsigned pvtRegionIdx)
+        { pvtRegionIdx_ = pvtRegionIdx; }
 
     private:
-        unsigned regionIdx_;
+        unsigned pvtRegionIdx_;
     };
 
     #else
@@ -169,6 +161,7 @@ public:
         , enableVaporizedOil_(other.enableVaporizedOil_)
         , enableVaporizedWater_(other.enableVaporizedWater_)
         , enableDiffusion_(other.enableDiffusion_)
+        , enableDispersion_(other.enableDispersion_)
         , referenceDensity_(StorageT<typename decltype(referenceDensity_)::value_type>(other.referenceDensity_))
         , molarMass_(StorageT<typename decltype(molarMass_)::value_type>(other.molarMass_))
         , diffusionCoefficients_(StorageT<typename decltype(diffusionCoefficients_)::value_type>(other.diffusionCoefficients_))
@@ -192,6 +185,7 @@ public:
                           bool _enableVaporizedWater_,
                           bool _enableConstantRs_,
                           bool _enableDiffusion_,
+                          bool _enableDispersion_,
                           const Storage<std::array<Scalar, 3>>& _referenceDensity_,
                           const Storage<std::array<Scalar, 3>>& _molarMass_,
                           const Storage<std::array<Scalar, 3 * 3>>& _diffusionCoefficients_,
@@ -211,6 +205,7 @@ public:
         , enableVaporizedWater_(_enableVaporizedWater_)
         , enableConstantRs_(_enableConstantRs_)
         , enableDiffusion_(_enableDiffusion_)
+        , enableDispersion_(_enableDispersion_)
         , referenceDensity_(Storage<std::array<Scalar, 3>>(_referenceDensity_))
         , molarMass_(Storage<std::array<Scalar, 3>>(_molarMass_))
         , diffusionCoefficients_(Storage<std::array<Scalar, 3 * 3>>(_diffusionCoefficients_))
@@ -330,6 +325,14 @@ public:
     { enableDiffusion_ = yesno; }
 
     /*!
+     * \brief Specify whether the fluid system should consider dispersion
+     *
+     * By default, dispersion is not considered.
+     */
+    STATIC_OR_DEVICE void setEnableDispersion(bool yesno)
+    { enableDispersion_ = yesno; }
+
+    /*!
      * \brief Specify whether the saturated tables should be used
      *
      * By default, saturated tables are used
@@ -374,12 +377,12 @@ public:
      * \param rhoOil The reference density of (gas saturated) oil phase.
      * \param rhoWater The reference density of the water phase.
      * \param rhoGas The reference density of the gas phase.
-     * \param regionIdx Region index to use.
+     * \param pvtRegionIdx PVT region index to use.
      */
     STATIC_OR_DEVICE void setReferenceDensities(Scalar rhoOil,
                                       Scalar rhoWater,
                                       Scalar rhoGas,
-                                      unsigned regionIdx);
+                                      unsigned pvtRegionIdx);
 
     /*!
      * \brief Finish initializing the black oil fluid system.
@@ -542,6 +545,14 @@ public:
     { return enableDiffusion_; }
 
     /*!
+     * \brief Returns whether the fluid system should consider dispersion
+     *
+     * By default, dispersion is not considered.
+     */
+    STATIC_OR_DEVICE bool enableDispersion() NOTHING_OR_CONST
+    { return enableDispersion_; }
+
+    /*!
      * \brief Returns whether the saturated tables should be used
      *
      * By default, saturated tables are used. If false the unsaturated tables are extrapolated
@@ -554,8 +565,8 @@ public:
      *
      * \copydoc Doxygen::phaseIdxParam
      */
-    STATIC_OR_DEVICE Scalar referenceDensity(unsigned phaseIdx, unsigned regionIdx) NOTHING_OR_CONST
-    { return referenceDensity_[regionIdx][phaseIdx]; }
+    STATIC_OR_DEVICE Scalar referenceDensity(unsigned phaseIdx, unsigned pvtRegionIdx) NOTHING_OR_CONST
+    { return referenceDensity_[pvtRegionIdx][phaseIdx]; }
 
     /****************************************
      * thermodynamic quantities (generic version)
@@ -565,7 +576,7 @@ public:
     STATIC_OR_DEVICE LhsEval density(const FluidState& fluidState,
                            const ParameterCache<ParamCacheEval>& paramCache,
                            unsigned phaseIdx) NOTHING_OR_CONST
-    { return density<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.regionIndex()); }
+    { return density<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.pvtRegionIndex()); }
 
     //! \copydoc BaseFluidSystem::fugacityCoefficient
     template <class FluidState, class LhsEval = typename FluidState::ValueType, class ParamCacheEval = LhsEval>
@@ -577,7 +588,7 @@ public:
         return fugacityCoefficient<FluidState, LhsEval>(fluidState,
                                                         phaseIdx,
                                                         compIdx,
-                                                        paramCache.regionIndex());
+                                                        paramCache.pvtRegionIndex());
     }
 
     //! \copydoc BaseFluidSystem::viscosity
@@ -585,20 +596,20 @@ public:
     STATIC_OR_DEVICE LhsEval viscosity(const FluidState& fluidState,
                              const ParameterCache<ParamCacheEval>& paramCache,
                              unsigned phaseIdx) NOTHING_OR_CONST
-    { return viscosity<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.regionIndex()); }
+    { return viscosity<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.pvtRegionIndex()); }
 
     //! \copydoc BaseFluidSystem::enthalpy
     template <class FluidState, class LhsEval = typename FluidState::ValueType, class ParamCacheEval = LhsEval>
     STATIC_OR_DEVICE LhsEval enthalpy(const FluidState& fluidState,
                             const ParameterCache<ParamCacheEval>& paramCache,
                             unsigned phaseIdx)
-    { return enthalpy<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.regionIndex()); }
+    { return enthalpy<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.pvtRegionIndex()); }
 
     template <class FluidState, class LhsEval = typename FluidState::ValueType, class ParamCacheEval = LhsEval>
     STATIC_OR_DEVICE LhsEval internalEnergy(const FluidState& fluidState,
                                   const ParameterCache<ParamCacheEval>& paramCache,
                                   unsigned phaseIdx) NOTHING_OR_CONST
-    { return internalEnergy<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.regionIndex()); }
+    { return internalEnergy<FluidState, LhsEval>(fluidState, phaseIdx, paramCache.pvtRegionIndex()); }
 
     /****************************************
      * thermodynamic quantities (black-oil specific version: Note that the PVT region
@@ -1768,17 +1779,17 @@ public:
 
         // diffusion coefficients are set, and we use them
         if(!diffusionCoefficients_.empty()) {
-            return diffusionCoefficient(compIdx, phaseIdx, paramCache.regionIndex());
+            return diffusionCoefficient(compIdx, phaseIdx, paramCache.pvtRegionIndex());
         }
 
         const auto& p = decay<LhsEval>(fluidState.pressure(phaseIdx));
         const auto& T = decay<LhsEval>(fluidState.temperature(phaseIdx));
-        const unsigned regionIdx = paramCache.regionIndex();
+        const unsigned pvtRegionIdx = paramCache.pvtRegionIndex();
 
         switch (phaseIdx) {
         case oilPhaseIdx: return oilPvt().diffusionCoefficient(T, p, compIdx);
         case gasPhaseIdx: return gasPvt().diffusionCoefficient(T, p, compIdx);
-        case waterPhaseIdx: return waterPvt().diffusionCoefficient(T, p, compIdx, regionIdx);
+        case waterPhaseIdx: return waterPvt().diffusionCoefficient(T, p, compIdx, pvtRegionIdx);
         default: OPM_THROW(std::logic_error, "Unhandled phase index " + std::to_string(phaseIdx));
         }
     }
@@ -1791,6 +1802,9 @@ public:
     }
 
 private:
+    [[noreturn]] STATIC_OR_DEVICE void
+    throwInvalidSolventPhaseIndex_(unsigned phaseIdx) NOTHING_OR_CONST;
+
     STATIC_OR_NOTHING void resizeArrays_(std::size_t numRegions);
 
     STATIC_OR_NOTHING Scalar reservoirTemperature_;
@@ -1805,6 +1819,7 @@ private:
     STATIC_OR_NOTHING bool enableVaporizedWater_;
     STATIC_OR_NOTHING bool enableConstantRs_;
     STATIC_OR_NOTHING bool enableDiffusion_;
+    STATIC_OR_NOTHING bool enableDispersion_;
 
     // HACK for GCC 4.4: the array size has to be specified using the literal value '3'
     // here, because GCC 4.4 seems to be unable to determine the number of phases from
@@ -1834,6 +1849,7 @@ private:
         , enableVaporizedWater_(other.enableVaporizedWater_)
         , enableConstantRs_(other.enableConstantRs_)
         , enableDiffusion_(other.enableDiffusion_)
+        , enableDispersion_(other.enableDispersion_)
         , referenceDensity_(StorageT<typename decltype(referenceDensity_)::value_type>(other.referenceDensity_))
         , molarMass_(StorageT<typename decltype(molarMass_)::value_type>(other.molarMass_))
         , diffusionCoefficients_(StorageT<typename decltype(diffusionCoefficients_)::value_type>(other.diffusionCoefficients_))
@@ -1866,6 +1882,7 @@ initBegin(std::size_t numPvtRegions)
     enableVaporizedWater_ = false;
     enableConstantRs_ = false;
     enableDiffusion_ = false;
+    enableDispersion_ = false;
 
     surfaceTemperature = 273.15 + 15.56; // [K]
     surfacePressure = 1.01325e5; // [Pa]
@@ -1881,11 +1898,11 @@ NOTHING_OR_DEVICE void FLUIDSYSTEM_CLASSNAME<Scalar,IndexTraits,Storage>::
 setReferenceDensities(Scalar rhoOil,
                       Scalar rhoWater,
                       Scalar rhoGas,
-                      unsigned regionIdx)
+                      unsigned pvtRegionIdx)
 {
-    referenceDensity_[regionIdx][oilPhaseIdx] = rhoOil;
-    referenceDensity_[regionIdx][waterPhaseIdx] = rhoWater;
-    referenceDensity_[regionIdx][gasPhaseIdx] = rhoGas;
+    referenceDensity_[pvtRegionIdx][oilPhaseIdx] = rhoOil;
+    referenceDensity_[pvtRegionIdx][waterPhaseIdx] = rhoWater;
+    referenceDensity_[pvtRegionIdx][gasPhaseIdx] = rhoGas;
 }
 
 template <class Scalar, class IndexTraits, template<typename> typename Storage>
@@ -1947,8 +1964,15 @@ solventComponentIndex(unsigned phaseIdx) NOTHING_OR_CONST
         return gasCompIdx;
 
     default:
-        OPM_THROW(std::logic_error, "Phase index " + std::to_string(phaseIdx) + " is unknown");
+        throwInvalidSolventPhaseIndex_(phaseIdx);
     }
+}
+
+template <class Scalar, class IndexTraits, template<typename> typename Storage>
+NOTHING_OR_DEVICE void FLUIDSYSTEM_CLASSNAME<Scalar,IndexTraits,Storage>::
+throwInvalidSolventPhaseIndex_(unsigned phaseIdx) NOTHING_OR_CONST
+{
+    OPM_THROW(std::logic_error, "Phase index " + std::to_string(phaseIdx) + " is unknown");
 }
 
 template <class Scalar, class IndexTraits, template<typename> typename Storage>
@@ -2054,6 +2078,7 @@ template<> bool BOFS<T>::enableVaporizedOil_;                                   
 template<> bool BOFS<T>::enableVaporizedWater_;                                  \
 template<> bool BOFS<T>::enableConstantRs_;                                     \
 template<> bool BOFS<T>::enableDiffusion_;                                            \
+template<> bool BOFS<T>::enableDispersion_;                                           \
 template<> BOFS<T>::OilPvt BOFS<T>::oilPvt_;                                          \
 template<> BOFS<T>::GasPvt BOFS<T>::gasPvt_;                                          \
 template<> BOFS<T>::WaterPvt BOFS<T>::waterPvt_;                                      \
@@ -2116,6 +2141,7 @@ copy_to_gpu(const FLUIDSYSTEM_CLASSNAME<Scalar, IndexTraits>& oldFluidSystem) {
         oldFluidSystem.enableVaporizedWater_,
         oldFluidSystem.enableConstantRs_,
         oldFluidSystem.enableDiffusion_,
+        oldFluidSystem.enableDispersion_,
         std::move(newReferenceDensity),
         std::move(newMolarMass),
         std::move(newDiffusionCoefficients),
@@ -2154,6 +2180,7 @@ make_view(FLUIDSYSTEM_CLASSNAME<Scalar, IndexTraits, GpuBuffer>& oldFluidSystem)
         oldFluidSystem.enableVaporizedWater_,
         oldFluidSystem.enableConstantRs_,
         oldFluidSystem.enableDiffusion_,
+        oldFluidSystem.enableDispersion_,
         std::move(newReferenceDensity),
         std::move(newMolarMass),
         std::move(newDiffusionCoefficients),

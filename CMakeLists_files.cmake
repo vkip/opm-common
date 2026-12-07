@@ -69,8 +69,10 @@ list(APPEND MAIN_SOURCE_FILES
   opm/common/utility/parameters/ParameterRequirement.cpp
   opm/common/utility/parameters/ParameterTools.cpp
   opm/common/utility/numeric/calculateCellVol.cpp
+  opm/common/utility/numeric/CornerPointRefinement.cpp
   opm/common/utility/numeric/GridUtil.cpp
   opm/common/utility/numeric/MonotCubicInterpolator.cpp
+  opm/common/utility/numeric/PillarInterpolation.cpp
   opm/common/utility/numeric/RootFinders.cpp
   opm/input/eclipse/Deck/Deck.cpp
   opm/input/eclipse/Deck/DeckView.cpp
@@ -90,6 +92,7 @@ list(APPEND MAIN_SOURCE_FILES
   opm/input/eclipse/EclipseState/EclipseState.cpp
   opm/input/eclipse/EclipseState/EndpointScaling.cpp
   opm/input/eclipse/EclipseState/Phase.cpp
+  opm/input/eclipse/EclipseState/PorosityModel.cpp
   opm/input/eclipse/EclipseState/Runspec.cpp
   opm/input/eclipse/EclipseState/TracerConfig.cpp
   opm/input/eclipse/EclipseState/WagHysteresisConfig.cpp
@@ -101,6 +104,7 @@ list(APPEND MAIN_SOURCE_FILES
   opm/input/eclipse/EclipseState/Aquifer/AquiferHelpers.cpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferCell.cpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferConnection.cpp
+  opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferRegionSplit.cpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/SingleNumericalAquifer.cpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquifers.cpp
   opm/input/eclipse/EclipseState/Compositional/CompositionalConfig.cpp
@@ -563,6 +567,8 @@ list(APPEND TEST_SOURCE_FILES
   tests/test_OpmLog.cpp
   tests/test_OutputStream.cpp
   tests/test_PhaseUsageInfo.cpp
+  tests/test_PillarInterpolation.cpp
+  tests/test_CornerPointRefinement.cpp
   tests/test_PaddedOutputString.cpp
   tests/test_param.cpp
   tests/test_PAvgCalculator.cpp
@@ -730,6 +736,7 @@ list(APPEND DUNE_TEST_SOURCE_FILES
   tests/material/test_mixture_enthalpy.cpp
   tests/material/test_ncpflash.cpp
   tests/material/test_pengrobinson.cpp
+  tests/material/test_phflash.cpp
   tests/material/test_ptflash_jacobian_reuse.cpp
   tests/material/test_ptflash_newton_residual_scale.cpp
   tests/material/test_ptflash_ssi_newton_fallback.cpp
@@ -958,10 +965,12 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/common/utility/VoigtArray.hpp
   opm/common/utility/gpuDecorators.hpp
   opm/common/utility/gpuistl_if_available.hpp
+  opm/common/utility/numeric/CornerPointRefinement.hpp
   opm/common/utility/numeric/GeometryUtil.hpp
   opm/common/utility/numeric/GridUtil.hpp
   opm/common/utility/numeric/MonotCubicInterpolator.hpp
   opm/common/utility/numeric/NonuniformTableLinear.hpp
+  opm/common/utility/numeric/PillarInterpolation.hpp
   opm/common/utility/numeric/RootFinders.hpp
   opm/common/utility/numeric/SparseVector.hpp
   opm/common/utility/numeric/UniformTableLinear.hpp
@@ -994,6 +1003,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/input/eclipse/Deck/DeckView.hpp
   opm/input/eclipse/Deck/FileDeck.hpp
   opm/input/eclipse/Deck/ImportContainer.hpp
+  opm/input/eclipse/Deck/SectionType.hpp
   opm/input/eclipse/Deck/UDAValue.hpp
   opm/input/eclipse/Deck/value_status.hpp
   opm/input/eclipse/EclipseState/Aquifer/Aquancon.hpp
@@ -1003,6 +1013,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/input/eclipse/EclipseState/Aquifer/Aquifetp.hpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferCell.hpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferConnection.hpp
+  opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquiferRegionSplit.hpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/NumericalAquifers.hpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquifer/SingleNumericalAquifer.hpp
   opm/input/eclipse/EclipseState/Aquifer/NumericalAquiferMode.hpp
@@ -1049,6 +1060,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/input/eclipse/EclipseState/InitConfig/FoamConfig.hpp
   opm/input/eclipse/EclipseState/InitConfig/InitConfig.hpp
   opm/input/eclipse/EclipseState/Phase.hpp
+  opm/input/eclipse/EclipseState/PorosityModel.hpp
   opm/input/eclipse/EclipseState/Runspec.hpp
   opm/input/eclipse/EclipseState/SimulationConfig/BCConfig.hpp
   opm/input/eclipse/EclipseState/SimulationConfig/DatumDepth.hpp
@@ -1357,6 +1369,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/material/common/TridiagonalMatrix.hpp
   opm/material/common/UniformTabulated2DFunction.hpp
   opm/material/common/UniformXTabulated2DFunction.hpp
+  opm/material/common/UniformXTabulated2DFunctionBuilder.hpp
   opm/material/common/Valgrind.hpp
   opm/material/common/quad.hpp
   opm/material/components/Air.hpp
@@ -1397,6 +1410,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/material/constraintsolvers/MiscibleMultiPhaseComposition.hpp
   opm/material/constraintsolvers/MixtureEnthalpy.hpp
   opm/material/constraintsolvers/NcpFlash.hpp
+  opm/material/constraintsolvers/PHFlash.hpp
   opm/material/constraintsolvers/PTFlash.hpp
   opm/material/constraintsolvers/PTFlashMethod.hpp
   opm/material/constraintsolvers/RachfordRice.hpp

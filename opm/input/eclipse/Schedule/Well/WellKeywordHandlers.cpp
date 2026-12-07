@@ -115,6 +115,17 @@ void updateOpenShutEvents(HandlerContext& handlerContext, const std::string& wel
     }
 }
 
+void warnNoControlMode(const KeywordLocation& location, const std::string& well_name)
+{
+    const auto msg_format =
+        fmt::format("Problem with {{keyword}}\n"
+                    "In {{file}} line {{line}}\n"
+                    "Well {} has not been given a control mode "
+                    "and cannot be opened", well_name);
+
+    OpmLog::warning(OpmInputError::format(msg_format, location));
+}
+
 void handleWCONHIST(HandlerContext& handlerContext)
 {
     using Kw = ParserKeywords::WCONHIST;
@@ -415,8 +426,25 @@ void handleWCONPROD(HandlerContext& handlerContext)
 
         const Well::Status status = WellStatusFromString(record.getItem<Kw::STATUS>().getTrimmedString(0));
 
+        const auto& cmode_item = record.getItem<Kw::CMODE>();
+        const bool record_has_cmode = cmode_item.hasValue(0)
+            && !cmode_item.getTrimmedString(0).empty();
+
         for (const auto& well_name : well_names) {
-            bool update_well = handlerContext.updateWellStatus(well_name, status,
+            // A well which has not been given a control mode may be stopped,
+            // but is shut instead of set to AUTO.  Opening it without one is
+            // rejected in WellProductionProperties::handleWCONPROD().
+            auto well_status = status;
+            if ((status == Well::Status::AUTO) &&
+                !record_has_cmode &&
+                (handlerContext.state().wells.get(well_name).getProductionProperties().controlMode
+                 == Well::ProducerCMode::CMODE_UNDEFINED))
+            {
+                warnNoControlMode(handlerContext.keyword.location(), well_name);
+                well_status = Well::Status::SHUT;
+            }
+
+            bool update_well = handlerContext.updateWellStatus(well_name, well_status,
                                                                handlerContext.keyword.location());
             std::optional<VFPProdTable::ALQ_TYPE> alq_type;
             auto well2 = handlerContext.state().wells.get( well_name );
@@ -562,6 +590,15 @@ void handleWELOPEN(HandlerContext& handlerContext)
         if (conn_defaulted(record)) {
             const auto new_well_status = WellStatusFromString(status_str);
             for (const auto& wname : well_names) {
+                // A well which has not been given a control mode may be shut
+                // or stopped, but not opened until a WCON* keyword gives it one.
+                if (((new_well_status == open) || (new_well_status == Well::Status::AUTO)) &&
+                    ! handlerContext.state().wells.get(wname).hasControlMode())
+                {
+                    warnNoControlMode(keyword.location(), wname);
+                    continue;
+                }
+
                 const auto did_update_well_status =
                     handlerContext.updateWellStatus(wname, new_well_status);
 
@@ -632,13 +669,24 @@ bool isStreamFluid(std::string_view fluid_nature)
     return fluid_nature.starts_with("ST");
 }
 
-using SetInjComposition = void (Well::WellInjectionProperties::*)(const std::vector<double>&);
+using WellStreams = ScheduleState::map_member<std::string, std::vector<double>>;
 
-// Apply a WELLSTRE stream to the injection properties of the wells matching the pattern.
+// A changed stream updates an injector. A producer only uses it once it injects.
+void injectionStreamChanged(HandlerContext& handlerContext, const std::string& well_name)
+{
+    if (handlerContext.state().wells.get(well_name).isInjector()) {
+        handlerContext.state().events().addEvent(ScheduleEvents::INJECTION_UPDATE);
+        handlerContext.state().wellgroup_events()
+            .addEvent(well_name, ScheduleEvents::INJECTION_UPDATE);
+        handlerContext.affected_well(well_name);
+    }
+}
+
+// Give the wells matching the pattern a WELLSTRE stream.
 void setInjectionStream(HandlerContext& handlerContext,
                         const std::string& wellNamePattern,
                         const DeckItem& stream_item,
-                        const SetInjComposition setComposition)
+                        WellStreams& well_streams)
 {
     if (!stream_item.hasValue(0) || stream_item.defaultApplied(0)) {
         throw OpmInputError {
@@ -659,42 +707,48 @@ void setInjectionStream(HandlerContext& handlerContext,
 
     const auto& composition = inj_streams.get(stream_name);
     for (const auto& well_name : handlerContext.wellNames(wellNamePattern, false)) {
-        auto well = handlerContext.state().wells.get(well_name);
-        auto injection
-            = std::make_shared<Well::WellInjectionProperties>(well.getInjectionProperties());
-        std::invoke(setComposition, *injection, composition);
-
-        // The stream only matters once the well injects, so a producer stays a producer.
-        if (well.updateInjectionProperties(std::move(injection))) {
-            const bool injector = well.isInjector();
-            handlerContext.state().wells.update(std::move(well));
-
-            if (injector) {
-                handlerContext.state().events().addEvent(ScheduleEvents::INJECTION_UPDATE);
-                handlerContext.state().wellgroup_events()
-                    .addEvent(well_name, ScheduleEvents::INJECTION_UPDATE);
-                handlerContext.affected_well(well_name);
-            }
+        if (well_streams.has(well_name) && (well_streams.get(well_name) == composition)) {
+            continue;
         }
+
+        // A copy per well, as for the GINJGAS streams of groups.
+        well_streams.update(well_name, std::make_shared<std::vector<double>>(composition));
+        injectionStreamChanged(handlerContext, well_name);
     }
 }
 
 void handleWINJGAS(HandlerContext& handlerContext)
 {
+    auto& well_streams = handlerContext.state().well_gas_inj_streams;
+
     // \Note: we do not support the item 4 MAKEUPGAS and item 5 STAGE in WINJGAS keyword yet
     for (const auto& record : handlerContext.keyword) {
         const std::string fluid_nature = record.getItem<ParserKeywords::WINJGAS::FLUID>().getTrimmedString(0);
+        const std::string well_pattern
+            = record.getItem<ParserKeywords::WINJGAS::WELL>().getTrimmedString(0);
 
-        // STREAM is the only supported fluid nature.
+        // GRUP, the default, makes the wells inject the GINJGAS stream of
+        // their nearest group.
+        if (fluid_nature.starts_with("GR")) {
+            for (const auto& well_name : handlerContext.wellNames(well_pattern, false)) {
+                if (well_streams.has(well_name)) {
+                    well_streams.erase(well_name);
+                    injectionStreamChanged(handlerContext, well_name);
+                }
+            }
+            continue;
+        }
+
+        // STREAM is the only other supported fluid nature.
         if (!isStreamFluid(fluid_nature)) {
             const std::string msg = fmt::format("The fluid nature '{}' is not supported in WINJGAS keyword.", fluid_nature);
             throw OpmInputError(msg, handlerContext.keyword.location());
         }
 
         setInjectionStream(handlerContext,
-                           record.getItem<ParserKeywords::WINJGAS::WELL>().getTrimmedString(0),
+                           well_pattern,
                            record.getItem<ParserKeywords::WINJGAS::STREAM>(),
-                           &Well::WellInjectionProperties::setGasInjComposition);
+                           well_streams);
     }
 }
 
@@ -714,7 +768,7 @@ void handleWINJOIL(HandlerContext& handlerContext)
         setInjectionStream(handlerContext,
                            record.getItem<Kw::WELL>().getTrimmedString(0),
                            record.getItem<Kw::STREAM>(),
-                           &Well::WellInjectionProperties::setOilInjComposition);
+                           handlerContext.state().well_oil_inj_streams);
     }
 }
 

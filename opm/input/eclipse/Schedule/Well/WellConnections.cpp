@@ -1533,16 +1533,19 @@ Well {} got no connections from its trajectory over the perforation interval
 
     bool WellConnections::operator==(const WellConnections& rhs) const
     {
-        return (this->size() == rhs.size())
-            && (this->m_ordering == rhs.m_ordering)
-            && (this->coord == rhs.coord)
-            && (this->md == rhs.md)
+        return this->sameMetaData(rhs)
             && std::ranges::equal(*this, rhs);
     }
 
     bool WellConnections::operator!=(const WellConnections& rhs) const
     {
         return ! (*this == rhs);
+    }
+
+    bool WellConnections::isSameExceptForOrdering(const WellConnections& rhs) const
+    {
+        return this->sameMetaData(rhs)
+            && std::ranges::is_permutation(this->m_connections, rhs.m_connections);
     }
 
     double WellConnections::segment_perf_length(int segment) const
@@ -1704,6 +1707,7 @@ namespace {
                 : (conn.dir() == Connection::Direction::Y) ? 1 : 2;
             std::vector<Placed> placed;
             placeInBox(lgrs, *top, { conn.getI(), conn.getJ(), conn.getK() }, axis, 1.0, 1.0, placed);
+            double alongDone = 0.0;
             for (const auto& pl : placed) {
                 auto props = conn.ctfProperties();
                 const double r0Old = props.r0;
@@ -1748,6 +1752,20 @@ namespace {
                 if (conn.activeInjMult()) {
                     refined.back().setInjMult(conn.injmult());
                 }
+                // A multi-segment well's connection keeps its segment, each
+                // child taking its share of the perforated interval.
+                if (conn.attachedToSegment()) {
+                    auto range = conn.perf_range();
+                    if (range.has_value()) {
+                        const double length = range->second - range->first;
+                        range = std::pair { range->first + alongDone * length,
+                                            range->first + (alongDone + pl.fracAlong) * length };
+                    }
+                    refined.back().updateSegment(conn.segment(), conn.depth(),
+                                                 conn.thermalLength() * pl.fracAlong,
+                                                 conn.sort_value(), range);
+                }
+                alongDone += pl.fracAlong;
                 lgrNames.insert(pl.lgr);
                 changed = true;
             }
@@ -1758,4 +1776,13 @@ namespace {
         return changed;
     }
 
+    bool WellConnections::sameMetaData(const WellConnections& rhs) const
+    {
+        return (this->m_ordering == rhs.m_ordering)
+            && (this->headI == rhs.headI)
+            && (this->headJ == rhs.headJ)
+            && (this->coord == rhs.coord)
+            && (this->md == rhs.md)
+            ;
+    }
 }

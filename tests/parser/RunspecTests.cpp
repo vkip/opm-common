@@ -21,6 +21,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <opm/common/utility/OpmInputError.hpp>
+
 #include <opm/input/eclipse/EclipseState/Runspec.hpp>
 
 #include <opm/input/eclipse/Deck/Deck.hpp>
@@ -1067,6 +1069,149 @@ BOOST_AUTO_TEST_CASE(Co2Storage_oilwater) {
     BOOST_CHECK_THROW( Runspec{deck}, std::runtime_error );
 }
 
+BOOST_AUTO_TEST_CASE(PorosityModel_SinglePorosityByDefault) {
+    const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    )");
+
+    const Runspec runspec( deck );
+    const auto& model = runspec.porosityModel();
+
+    BOOST_CHECK( model.type() == PorosityModel::Type::SinglePorosity );
+    BOOST_CHECK( !model.dualContinuum() );
+    BOOST_CHECK( !model.dualPermeability() );
+    BOOST_CHECK( !model.fracturePermeabilityScalingActive() );
+    BOOST_CHECK( model == PorosityModel{} );
+}
+
+BOOST_AUTO_TEST_CASE(PorosityModel_DualPorosity) {
+    const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    )");
+
+    const Runspec runspec( deck );
+    const auto& model = runspec.porosityModel();
+
+    BOOST_CHECK( model.type() == PorosityModel::Type::DualPorosity );
+    BOOST_CHECK( model.dualContinuum() );
+    BOOST_CHECK( !model.dualPermeability() );
+    BOOST_CHECK( model.fracturePermeabilityScalingActive() );
+}
+
+BOOST_AUTO_TEST_CASE(PorosityModel_DualPermeability) {
+    const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPERM
+    )");
+
+    const Runspec runspec( deck );
+    const auto& model = runspec.porosityModel();
+
+    BOOST_CHECK( model.type() == PorosityModel::Type::DualPermeability );
+    BOOST_CHECK( model.dualContinuum() );      // dual permeability is a dual-continuum model
+    BOOST_CHECK( model.dualPermeability() );
+    BOOST_CHECK( model.fracturePermeabilityScalingActive() );
+}
+
+BOOST_AUTO_TEST_CASE(PorosityModel_DualPorosityAndDualPermeabilityExclusive) {
+    BOOST_CHECK_THROW( Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    DUALPERM
+    )"), OpmInputError );
+
+    BOOST_CHECK_THROW( Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPERM
+    DUALPORO
+    )"), OpmInputError );
+}
+
+BOOST_AUTO_TEST_CASE(PorosityModel_FracturePermeabilityScaling) {
+    // Dual continuum, scaling switched off by NODPPM.
+    {
+        const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    NODPPM
+    )");
+
+        const Runspec runspec( deck );
+        const auto& model = runspec.porosityModel();
+
+        BOOST_CHECK( model.type() == PorosityModel::Type::DualPorosity );
+        BOOST_CHECK( !model.fracturePermeabilityScalingActive() );
+    }
+
+    // Single porosity: never active, whatever NODPPM says.
+    {
+        const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    NODPPM
+    )");
+
+        const Runspec runspec( deck );
+        const auto& model = runspec.porosityModel();
+
+        BOOST_CHECK( model.type() == PorosityModel::Type::SinglePorosity );
+        BOOST_CHECK( !model.fracturePermeabilityScalingActive() );
+    }
+
+    // NODPPM in the GRID section has the same effect.
+    {
+        const auto deck = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    GRID
+    NODPPM
+    )");
+
+        const Runspec runspec( deck );
+        const auto& model = runspec.porosityModel();
+
+        BOOST_CHECK( model.type() == PorosityModel::Type::DualPorosity );
+        BOOST_CHECK( !model.fracturePermeabilityScalingActive() );
+    }
+}
+
+BOOST_AUTO_TEST_CASE(PorosityModel_Equality) {
+    const auto dualporo = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    )");
+
+    const auto dualporo_nodppm = Parser{}.parseString(R"(
+    RUNSPEC
+    OIL
+    WATER
+    DUALPORO
+    NODPPM
+    )");
+
+    BOOST_CHECK( PorosityModel{ dualporo } == PorosityModel{ dualporo } );
+    BOOST_CHECK( !(PorosityModel{ dualporo } == PorosityModel{ dualporo_nodppm }) );
+    BOOST_CHECK( !(PorosityModel{ dualporo } == PorosityModel{}) );
+}
+
 BOOST_AUTO_TEST_CASE(H2Storage) {
     const std::string input = R"(
     RUNSPEC
@@ -1372,4 +1517,55 @@ REGDIMS
     const auto maxID = declaredMaxRegionID(Runspec{deck});
 
     BOOST_CHECK_EQUAL(maxID, std::size_t{6});
+}
+
+BOOST_AUTO_TEST_CASE(EHYSTR_ModParamTrapped_Carlson)
+{
+    const auto input = std::string { R"(
+RUNSPEC
+OIL
+WATER
+GAS
+SATOPTS
+  HYSTER /
+PROPS
+EHYSTR
+  1* 0 1* 0.0 KR /
+)" };
+
+    const auto hyst = EclHysterConfig { Parser{}.parseString(input) };
+
+    BOOST_CHECK(hyst.active());
+    BOOST_CHECK(!hyst.activeWag());
+    BOOST_CHECK_EQUAL(hyst.krHysteresisModel(), 0);
+
+    // Item 4 is only relevant to Killough/pc hysteresis and WAG
+    // hysteresis, so the default value is retained here.
+    BOOST_CHECK_CLOSE(hyst.modParamTrapped(), 0.1, 1.0e-8);
+}
+
+BOOST_AUTO_TEST_CASE(EHYSTR_ModParamTrapped_WAG)
+{
+    const auto input = std::string { R"(
+RUNSPEC
+OIL
+WATER
+GAS
+TABDIMS
+/
+SATOPTS
+  HYSTER /
+PROPS
+EHYSTR
+  1* 0 1* 0.0 KR /
+WAGHYSTR
+  1.5 0.0 YES NO NO /
+)" };
+
+    const auto hyst = EclHysterConfig { Parser{}.parseString(input) };
+
+    BOOST_CHECK(hyst.active());
+    BOOST_CHECK(hyst.activeWag());
+    BOOST_CHECK_EQUAL(hyst.krHysteresisModel(), 0);
+    BOOST_CHECK_EQUAL(hyst.modParamTrapped(), 0.0);
 }

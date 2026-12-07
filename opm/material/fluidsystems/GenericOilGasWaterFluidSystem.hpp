@@ -143,10 +143,11 @@ namespace Opm {
                 component_param_.push_back(param);
             } else {
                 // Adding another component would exceed the limit.
-                const std::string msg = fmt::format("The fluid system has reached its maximum capacity of {} components,"
-                                                    "the component '{}' will not be added.", NumComp, param.name);
-                OpmLog::note(msg);
-                // Optionally, throw an exception?
+                throw std::runtime_error {
+                    fmt::format("The fluid system has reached its maximum capacity of {} "
+                                "components, the component '{}' cannot be added.",
+                                NumComp, param.name)
+                };
             }
         }
 
@@ -408,9 +409,9 @@ namespace Opm {
             else {
                 const LhsEval& p = decay<LhsEval>(fluidState.pressure(phaseIdx));
                 const LhsEval& T = decay<LhsEval>(fluidState.temperature(phaseIdx));
-                const unsigned regionIdx = paramCache.regionIndex();
-                const Scalar& rho_w_ref = waterPvt_->waterReferenceDensity(regionIdx);
-                const LhsEval& bw = waterPvt_->inverseFormationVolumeFactor(regionIdx, T, p, LhsEval(0.0), LhsEval(0.0));
+                const unsigned pvtRegionIdx = paramCache.pvtRegionIndex();
+                const Scalar& rho_w_ref = waterPvt_->waterReferenceDensity(pvtRegionIdx);
+                const LhsEval& bw = waterPvt_->inverseFormationVolumeFactor(pvtRegionIdx, T, p, LhsEval(0.0), LhsEval(0.0));
                 return rho_w_ref * bw;
             }
 
@@ -437,7 +438,7 @@ namespace Opm {
             else {
                 const LhsEval& p = decay<LhsEval>(fluidState.pressure(phaseIdx));
                 const LhsEval& T = decay<LhsEval>(fluidState.temperature(phaseIdx));
-                return waterPvt_->viscosity(paramCache.regionIndex(), T, p, LhsEval(0.0), LhsEval(0.0));
+                return waterPvt_->viscosity(paramCache.pvtRegionIndex(), T, p, LhsEval(0.0), LhsEval(0.0));
             }
         }
 

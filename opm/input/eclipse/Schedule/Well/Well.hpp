@@ -107,8 +107,9 @@ public:
 
     /*
       The properties are initialized with the CMODE_UNDEFINED
-      value, but the undefined value is never assigned apart from
-      that; and it is not part of the string conversion routines.
+      value. A producer loaded from a restart file also gets this
+      value if it has not been given a control mode. The undefined
+      value is not part of the string conversion routines.
     */
     using ProducerCMode = WellProducerCMode;
 
@@ -187,10 +188,6 @@ public:
 
         double rsRvInj;
 
-        // injection stream composition for compositional simulation
-        std::optional<std::vector<double>> gas_inj_composition{};
-        std::optional<std::vector<double>> oil_inj_composition{};
-
         bool operator==(const WellInjectionProperties& other) const;
         bool operator!=(const WellInjectionProperties& other) const;
 
@@ -257,11 +254,6 @@ public:
         void update_uda(const UDQConfig& udq_config, UDQActive& udq_active, UDAControl control, const UDAValue& value);
         void handleWTMULT(Well::WELTARGCMode cmode, double factor);
 
-        void setGasInjComposition(const std::vector<double>& composition);
-        const std::vector<double>& gasInjComposition() const;
-        void setOilInjComposition(const std::vector<double>& composition);
-        const std::vector<double>& oilInjComposition() const;
-
         template<class Serializer>
         void serializeOp(Serializer& serializer)
         {
@@ -280,8 +272,6 @@ public:
             serializer(injectorType);
             serializer(controlMode);
             serializer(rsRvInj);
-            serializer(gas_inj_composition);
-            serializer(oil_inj_composition);
         }
     };
 
@@ -466,6 +456,9 @@ public:
     bool isInjector() const;
     InjectorCMode injection_cmode() const;
     ProducerCMode production_cmode() const;
+    // Whether the well has a control mode as a producer or an injector,
+    // whichever it currently is.
+    bool hasControlMode() const;
     InjectorType injectorType() const;
     std::size_t seqIndex() const;
     bool getAutomaticShutIn() const;
@@ -486,6 +479,11 @@ public:
     InjMultMode getInjMultMode() const;
     const InjMult& getWellInjMult() const;
     bool aciveWellInjMult() const;
+
+    /// Whether WINJMULT applies to the well now: it is an injector with an
+    /// injectivity multiplier mode set.  A producer keeps its WINJMULT data,
+    /// but it does not apply.
+    bool hasActiveInjMult() const;
 
     bool hasConnections() const;
     std::vector<const Connection *> getConnections(int completion) const;
@@ -551,7 +549,21 @@ public:
     bool updateDrainageRadius(std::optional<double> drainage_radius);
     void updateSegments(std::shared_ptr<WellSegments> segments_arg);
     bool updateConnections(std::shared_ptr<WellConnections> connections, bool force);
+    bool replaceConnections(std::shared_ptr<WellConnections> connections, bool force);
     bool updateConnections(std::shared_ptr<WellConnections> connections, const ScheduleGrid& grid);
+
+    /// Update connection structure without ordering the connections.
+    ///
+    /// Caller is responsible for subsequently calling orderConnections().
+    /// Reference depth is not inferred from the connections here either.
+    bool updateConnectionsUnordered(std::shared_ptr<WellConnections> connections,
+                                    const ScheduleGrid&              grid);
+
+    /// Order the well's connections and, if necessary, derive the
+    /// reference depth from the first connection.
+    ///
+    /// \return Whether or not the well object changed.
+    bool orderConnections();
     bool updateStatus(Status status);
     bool updateGroup(const std::string& group);
     bool updateWellGuideRate(bool available, double guide_rate, GuideRateTarget guide_phase, double scale_factor);
@@ -798,7 +810,12 @@ private:
     InjMultMode inj_mult_mode = InjMultMode::NONE;
     std::optional<InjMult> well_inj_mult{};
     UDAValue m_filter_concentration{};
+
     FilterConcBasis m_filter_conc_basis{FilterConcBasis::SURFACE};
+
+    bool replaceConnections(std::shared_ptr<WellConnections> connections,
+                            bool force,
+                            bool (WellConnections::*isSame)(const WellConnections&) const);
 };
 
 std::ostream& operator<<( std::ostream&, const Well::WellInjectionProperties& );

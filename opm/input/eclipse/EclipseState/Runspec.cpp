@@ -446,8 +446,9 @@ EclHysterConfig::EclHysterConfig(const Opm::Deck& deck)
                     "(the first item of the 'EHYSTR' keyword).");
         }
 
-        // Killough model: Regularisation for trapped critical saturation calculations
-        if (pcHystMod == 0 || krHystMod == 2 || krHystMod == 3)
+        // Killough model: Regularisation for trapped critical saturation calculations.
+        // The WAG hysteresis model also uses this parameter for the trapped gas saturation.
+        if (pcHystMod == 0 || krHystMod == 2 || krHystMod == 3 || activeWagHyst)
             modParamTrappedValue = ehystrKeyword.getRecord(0).getItem<Kw::mod_param_trapped>().get<double>(0);
 
         if (krHystMod >= 0) {
@@ -867,6 +868,7 @@ Runspec::Runspec(const Deck& deck)
     , m_tracers    (deck)
     , m_geochem    (deck)
     , m_saltmc     (deck)
+    , m_porosity_model(deck)
     , m_co2storage (false)
     , m_co2sol     (false)
     , m_h2sol      (false)
@@ -883,6 +885,12 @@ Runspec::Runspec(const Deck& deck)
             runspecSection.hasKeyword<ParserKeywords::AIM>() ||
             runspecSection.hasKeyword<ParserKeywords::FULLIMP>() ||
             runspecSection.hasKeyword<ParserKeywords::IMPES>();
+
+        if (runspecSection.hasKeyword<ParserKeywords::HWELLS>()) {
+            const auto& location = runspecSection.get<ParserKeywords::HWELLS>().back().location();
+            OpmLog::note(location.format("\n{keyword} in {file} line {line} is not needed. "
+                                         "Connections in the X and Y directions are always supported."));
+        }
 
         if (runspecSection.hasKeyword<ParserKeywords::MINNPCOL>()) {
             const auto& min_item = runspecSection.get<ParserKeywords::MINNPCOL>()
@@ -1062,6 +1070,7 @@ Runspec Runspec::serializationTestObject()
     result.m_biof = true;
     result.m_geochem = Geochem::serializationTestObject();
     result.m_saltmc = Saltmc::serializationTestObject();
+    result.m_porosity_model = PorosityModel::serializationTestObject();
 
     return result;
 }
@@ -1196,6 +1205,11 @@ bool Runspec::biof() const noexcept
     return this->m_biof;
 }
 
+const PorosityModel& Runspec::porosityModel() const noexcept
+{
+    return this->m_porosity_model;
+}
+
 time_point Runspec::start_time() const noexcept
 {
     return this->m_start_time;
@@ -1248,6 +1262,7 @@ bool Runspec::rst_cmp(const Runspec& full_spec, const Runspec& rst_spec)
         full_spec.m_biof == rst_spec.m_biof &&
         full_spec.m_geochem == rst_spec.m_geochem &&
         full_spec.m_saltmc == rst_spec.m_saltmc &&
+        full_spec.m_porosity_model == rst_spec.m_porosity_model &&
         Welldims::rst_cmp(full_spec.wellDimensions(), rst_spec.wellDimensions());
 }
 
@@ -1283,6 +1298,7 @@ bool Runspec::operator==(const Runspec& data) const
         && (this->m_biof == data.m_biof)
         && (this->m_geochem == data.m_geochem)
         && (this->m_saltmc == data.m_saltmc)
+        && (this->m_porosity_model == data.m_porosity_model)
         ;
 }
 

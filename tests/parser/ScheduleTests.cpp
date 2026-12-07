@@ -406,7 +406,7 @@ WELSPECS
 BOOST_AUTO_TEST_CASE(CreateScheduleDeckMissingReturnsDefaults) {
     Deck deck;
     Parser parser;
-    deck.addKeyword( DeckKeyword( parser.getKeyword("SCHEDULE" )));
+    deck.addKeyword( DeckKeyword( parser.getKeyword("SCHEDULE" )), Ecl::SCHEDULE);
     EclipseGrid grid(10,10,10);
     const TableManager table ( deck );
     const FieldPropsManager fp( deck, Phases{true, true, true}, grid, table);
@@ -989,6 +989,9 @@ COMPDAT
  'OP_3'  7  7   1   1 'OPEN' 1*   27.412   0.311  2445.337 1*  1*  'Y'  18.521 /
  'OP_3'  7  7   2   2 'OPEN' 1*   55.195   0.311  4923.842 1*  1*  'Y'  18.524 /
 /
+WCONPROD
+ 'OP_1' 'SHUT' 'BHP' 5* 100.0 /
+/
 DATES             -- 2,3
  10  JUL 2007 /
  10  AUG 2007 /
@@ -1092,6 +1095,9 @@ COMPDAT
  'OP_1'  9  9   2   2 'OPEN' 1*   46.825   0.311  4332.346 1*  1*  'X'  22.123 /
  'OP_1'  9  9   3  9 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
 /
+WCONPROD
+ 'OP_1' 'SHUT' 'BHP' 5* 100.0 /
+/
 DATES             -- 2
  10  JUL 2008 /
 /
@@ -1144,6 +1150,9 @@ COMPDAT
  'OP_1'  9  9   2   2 'OPEN' 1*   46.825   0.311  4332.346 1*  1*  'X'  22.123 /
  'OP_1'  9  9   3  9 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
 /
+WCONPROD
+ 'OP_1' 'SHUT' 'BHP' 5* 100.0 /
+/
 DATES             -- 2
  10  JUL 2008 /
 /
@@ -1189,6 +1198,100 @@ DATES             -- 6
   BOOST_CHECK( schedule[4].wellgroup_events().hasEvent("OP_1", ScheduleEvents::WELL_STATUS_CHANGE));
   // timestep 5. Open new completions. But keep the well shut,
   BOOST_CHECK(Well::Status::SHUT == well_5.getStatus());
+}
+
+BOOST_AUTO_TEST_CASE(WellWithoutControlModeCannotOpen)
+{
+    const auto schedule = make_schedule(R"(
+START             -- 0
+1 NOV 1979 /
+GRID
+PORO
+    1000*0.1 /
+PERMX
+    1000*1 /
+PERMY
+    1000*0.1 /
+PERMZ
+    1000*0.01 /
+SCHEDULE
+DATES             -- 1
+ 1 DES 1979/
+/
+WELSPECS
+    'OP_1'       'OP'   9   9 1*     'OIL' 1*      1*  1*   1*  1*   1*  1*  /
+    'OP_2'       'OP'   8   8 1*     'OIL' 1*      1*  1*   1*  1*   1*  1*  /
+/
+COMPDAT
+ 'OP_1'  9  9   1   1 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
+ 'OP_2'  8  8   1   1 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
+/
+WCONPROD
+ 'OP_2' 'SHUT' 'BHP' 5* 100.0 /
+/
+DATES             -- 2
+ 10  JUL 2008 /
+/
+WELOPEN
+ 'OP_*' OPEN /
+/
+DATES             -- 3
+ 10  OKT 2008 /
+/
+WELOPEN
+ 'OP_1' STOP /
+/
+DATES             -- 4
+ 10  NOV 2008 /
+/
+WELOPEN
+ 'OP_1' AUTO /
+/
+DATES             -- 5
+ 10  DES 2008 /
+/
+WCONPROD
+ 'OP_1' 'AUTO' /
+/
+DATES             -- 6
+ 10  JAN 2009 /
+/
+WCONPROD
+ 'OP_1' 'STOP' /
+/
+DATES             -- 7
+ 10  FEB 2009 /
+/
+WCONPROD
+ 'OP_1' 'STOP' 'BHP' 5* 100.0 /
+/
+DATES             -- 8
+ 10  MAR 2009 /
+/
+WELOPEN
+ 'OP_1' OPEN /
+/
+)");
+
+    // OP_1 has not been given a control mode, so WELOPEN may stop it, but
+    // neither open it nor set it to AUTO.
+    BOOST_CHECK(Well::Status::SHUT == schedule.getWell("OP_1", 2).getStatus());
+    BOOST_CHECK(!schedule[2].wellgroup_events().hasEvent("OP_1",
+                                                         ScheduleEvents::WELL_STATUS_CHANGE));
+    BOOST_CHECK(Well::Status::OPEN == schedule.getWell("OP_2", 2).getStatus());
+    BOOST_CHECK(Well::Status::STOP == schedule.getWell("OP_1", 3).getStatus());
+    BOOST_CHECK(!schedule.getWell("OP_1", 3).hasControlMode());
+    BOOST_CHECK(Well::Status::STOP == schedule.getWell("OP_1", 4).getStatus());
+
+    // A WCONPROD record without a control mode may stop it too, but shuts
+    // it instead of setting it to AUTO.
+    BOOST_CHECK(Well::Status::SHUT == schedule.getWell("OP_1", 5).getStatus());
+    BOOST_CHECK(Well::Status::STOP == schedule.getWell("OP_1", 6).getStatus());
+    BOOST_CHECK(!schedule.getWell("OP_1", 6).hasControlMode());
+
+    // Once WCONPROD gives OP_1 a control mode, it can be opened.
+    BOOST_CHECK(Well::Status::STOP == schedule.getWell("OP_1", 7).getStatus());
+    BOOST_CHECK(Well::Status::OPEN == schedule.getWell("OP_1", 8).getStatus());
 }
 
 
@@ -1841,6 +1944,122 @@ END
     }
     BOOST_CHECK_CLOSE(cs5.get(3).CF() / cs0.get(3).CF(), 0.04, 1.e-13);
     BOOST_CHECK_CLOSE(cs6.get(3).CF() / cs0.get(3).CF(), 0.04, 1.e-13);
+}
+
+BOOST_AUTO_TEST_CASE(WINJMULT_before_WCONINJE_on_the_well_creation_date) {
+    // WINJMULT may precede WCONINJE on the date a well is created
+    const auto schedule = make_schedule(R"(
+START             -- 0
+1 JAN 2025 /
+GRID
+PORO
+    1000*0.1 /
+PERMX
+    1000*1 /
+PERMY
+    1000*1 /
+PERMZ
+    1000*1 /
+SCHEDULE
+DATES             -- 1
+ 1 FEB 2025 /
+/
+WELSPECS
+ 'INJ1' 'G1' 5 5 1* 'WATER' /
+ 'INJ2' 'G1' 6 6 1* 'WATER' /
+/
+COMPDAT
+ 'INJ1' 5 5 1 3 'OPEN' 1* 100 /
+ 'INJ2' 6 6 1 3 'OPEN' 1* 100 /
+/
+WINJMULT
+ 'INJ1' 280.0 0.2 'CREV' 5 5 2 /
+ 'INJ2' 250.0 0.1 /
+/
+WCONINJE
+ 'INJ*' 'WATER' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+)");
+
+    const auto& inj1 = schedule.getWell("INJ1", 1);
+    BOOST_CHECK(inj1.hasActiveInjMult());
+    BOOST_CHECK(inj1.getInjMultMode() == Well::InjMultMode::CREV);
+
+    const auto& conns = inj1.getConnections();
+    BOOST_REQUIRE_EQUAL(conns.size(), std::size_t{3});
+    for (const auto& conn : conns) {
+        BOOST_CHECK_EQUAL(conn.activeInjMult(), conn.getK() == 1);
+    }
+
+    const auto& conn_mult = conns.getFromIJK(4, 4, 1).injmult();
+    BOOST_CHECK_CLOSE(conn_mult.fracture_pressure, 280.0 * unit::barsa, 1.0e-8);
+    BOOST_CHECK_CLOSE(conn_mult.multiplier_gradient, 0.2 / unit::barsa, 1.0e-8);
+
+    const auto& inj2 = schedule.getWell("INJ2", 1);
+    BOOST_CHECK(inj2.hasActiveInjMult());
+    BOOST_CHECK(inj2.getInjMultMode() == Well::InjMultMode::WREV);
+    BOOST_REQUIRE(inj2.aciveWellInjMult());
+    BOOST_CHECK_CLOSE(inj2.getWellInjMult().fracture_pressure, 250.0 * unit::barsa, 1.0e-8);
+    BOOST_CHECK_CLOSE(inj2.getWellInjMult().multiplier_gradient, 0.1 / unit::barsa, 1.0e-8);
+}
+
+BOOST_AUTO_TEST_CASE(WINJMULT_applies_only_while_injecting) {
+    const auto schedule = make_schedule(R"(
+START             -- 0
+1 JAN 2025 /
+GRID
+PORO
+    1000*0.1 /
+PERMX
+    1000*1 /
+PERMY
+    1000*1 /
+PERMZ
+    1000*1 /
+SCHEDULE
+DATES             -- 1
+ 1 FEB 2025 /
+/
+WELSPECS
+ 'W1' 'G1' 5 5 1* 'WATER' /
+/
+COMPDAT
+ 'W1' 5 5 1 3 'OPEN' 1* 100 /
+/
+WCONPROD
+ 'W1' 'OPEN' 'BHP' 5* 100 /
+/
+WINJMULT
+ 'W1' 280.0 0.2 /
+/
+DATES             -- 2
+ 1 MAR 2025 /
+/
+WCONINJE
+ 'W1' 'WATER' 'OPEN' 'RATE' 1000 /
+/
+DATES             -- 3
+ 1 APR 2025 /
+/
+WCONPROD
+ 'W1' 'OPEN' 'BHP' 5* 100 /
+/
+TSTEP
+ 1 /
+)");
+
+    const auto& w1_prod = schedule.getWell("W1", 1);
+    BOOST_CHECK(w1_prod.getInjMultMode() == Well::InjMultMode::WREV);
+    BOOST_CHECK(!w1_prod.hasActiveInjMult());
+
+    BOOST_CHECK(schedule.getWell("W1", 2).hasActiveInjMult());
+
+    // Back to production: the data stays, but no longer applies
+    const auto& w1_prod_again = schedule.getWell("W1", 3);
+    BOOST_CHECK(w1_prod_again.aciveWellInjMult());
+    BOOST_CHECK(!w1_prod_again.hasActiveInjMult());
 }
 
 
@@ -5292,6 +5511,24 @@ ENDBOX
 SCHEDULE
 )" } + schedule_body;
     }
+
+    // The WINJGAS stream of a well, which must have one.
+    const std::vector<double>& gas_stream(const Schedule& sched, const std::string& well,
+                                          const std::size_t step)
+    {
+        const auto* stream = sched[step].gas_injection_stream(well);
+        BOOST_REQUIRE(stream != nullptr);
+        return *stream;
+    }
+
+    // The WINJOIL stream of a well, which must have one.
+    const std::vector<double>& oil_stream(const Schedule& sched, const std::string& well,
+                                          const std::size_t step)
+    {
+        const auto* stream = sched[step].oil_injection_stream(well);
+        BOOST_REQUIRE(stream != nullptr);
+        return *stream;
+    }
 }
 
 BOOST_AUTO_TEST_CASE(WELLSTRE_rounded_composition_is_normalized) {
@@ -5312,7 +5549,7 @@ TSTEP
  1 /
 )"));
 
-    const auto& composition = sched.getWell("INJ", 0).getInjectionProperties().gasInjComposition();
+    const auto& composition = gas_stream(sched, "INJ", 0);
     BOOST_REQUIRE_EQUAL(composition.size(), std::size_t{3});
 
     const double sum = std::accumulate(composition.begin(), composition.end(), 0.0);
@@ -5482,8 +5719,7 @@ TSTEP
 )"));
 
     for (const auto* well : { "INJ1", "INJ2" }) {
-        const auto& composition
-            = sched.getWell(well, 0).getInjectionProperties().oilInjComposition();
+        const auto& composition = oil_stream(sched, well, 0);
         BOOST_REQUIRE_EQUAL(composition.size(), std::size_t{3});
         BOOST_CHECK_CLOSE(composition[0], 0.1, 1.0e-10);
         BOOST_CHECK_CLOSE(composition[1], 0.3, 1.0e-10);
@@ -5491,10 +5727,8 @@ TSTEP
     }
 
     // The gas stream is kept apart from the oil stream.
-    BOOST_CHECK_CLOSE(sched.getWell("INJ1", 0).getInjectionProperties().gasInjComposition()[0],
-                      0.8, 1.0e-10);
-    BOOST_CHECK_THROW(sched.getWell("INJ2", 0).getInjectionProperties().gasInjComposition(),
-                      std::invalid_argument);
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ1", 0)[0], 0.8, 1.0e-10);
+    BOOST_CHECK(sched[0].gas_injection_stream("INJ2") == nullptr);
 }
 
 BOOST_AUTO_TEST_CASE(WINJOIL_rejects_other_fluids_and_unknown_streams) {
@@ -5537,13 +5771,12 @@ WINJGAS
 /
 )"));
 
-    const auto& composition = sched.getWell("INJ", 0).getInjectionProperties().gasInjComposition();
+    const auto& composition = gas_stream(sched, "INJ", 0);
     BOOST_REQUIRE_EQUAL(composition.size(), std::size_t{3});
     BOOST_CHECK_CLOSE(composition[0], 0.8, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(WINJGAS_rejects_other_fluids_and_unknown_streams) {
-    // The default fluid nature GRUP is not supported.
     BOOST_CHECK_THROW(make_schedule(gptable_deck(R"(
 WELSPECS
  'INJ' 'G1' 1 1 2000 'GAS' /
@@ -5552,7 +5785,7 @@ WELLSTRE
  'GAS1' 0.8 0.2 0.0 /
 /
 WINJGAS
- 'INJ' 1* 'GAS1' /
+ 'INJ' 'GV' 'GAS1' /
 /
 )")), Opm::OpmInputError);
 
@@ -5692,9 +5925,8 @@ TSTEP
     BOOST_CHECK(sched.getWell("P2", 0).isProducer());
     BOOST_CHECK(sched.getWell("I1", 0).isInjector());
     for (const auto* well : { "P1", "P2", "I1" }) {
-        const auto& injection = sched.getWell(well, 0).getInjectionProperties();
-        BOOST_CHECK_CLOSE(injection.gasInjComposition()[0], 0.8, 1.0e-10);
-        BOOST_CHECK_CLOSE(injection.oilInjComposition()[0], 0.1, 1.0e-10);
+        BOOST_CHECK_CLOSE(gas_stream(sched, well, 0)[0], 0.8, 1.0e-10);
+        BOOST_CHECK_CLOSE(oil_stream(sched, well, 0)[0], 0.1, 1.0e-10);
     }
 
     // Streams given before the production keywords.
@@ -5702,8 +5934,7 @@ TSTEP
         BOOST_CHECK(sched.getWell(well, 1).isProducer());
         BOOST_CHECK(!sched[1].wellgroup_events().hasEvent(
             well, ScheduleEvents::Events::WELL_SWITCHED_INJECTOR_PRODUCER));
-        const auto& injection = sched.getWell(well, 1).getInjectionProperties();
-        BOOST_CHECK_CLOSE(injection.gasInjComposition()[0], 0.7, 1.0e-10);
+        BOOST_CHECK_CLOSE(gas_stream(sched, well, 1)[0], 0.7, 1.0e-10);
     }
 }
 
@@ -5748,14 +5979,12 @@ TSTEP
     BOOST_CHECK(sched.getWell("W", 1).isInjector());
     BOOST_CHECK(sched[1].wellgroup_events().hasEvent(
         "W", ScheduleEvents::Events::WELL_SWITCHED_INJECTOR_PRODUCER));
-    BOOST_CHECK_CLOSE(sched.getWell("W", 1).getInjectionProperties().oilInjComposition()[0],
-                      0.1, 1.0e-10);
+    BOOST_CHECK_CLOSE(oil_stream(sched, "W", 1)[0], 0.1, 1.0e-10);
 
     // The gas stream given while the well produced is used once it injects gas.
     BOOST_CHECK(sched.getWell("W", 2).isProducer());
     BOOST_CHECK(sched.getWell("W", 3).injectorType() == InjectorType::GAS);
-    BOOST_CHECK_CLOSE(sched.getWell("W", 3).getInjectionProperties().gasInjComposition()[0],
-                      0.8, 1.0e-10);
+    BOOST_CHECK_CLOSE(gas_stream(sched, "W", 3)[0], 0.8, 1.0e-10);
 }
 
 BOOST_AUTO_TEST_CASE(Injection_stream_change_is_an_injection_update) {
@@ -6218,6 +6447,297 @@ GINJGAS
     BOOST_CHECK_THROW(make_schedule(ginjgas_deck(" 'GI1' 'GV' 'FIELD' /")), Opm::OpmInputError);
     BOOST_CHECK_THROW(make_schedule(ginjgas_deck(" 'GI1' 'STREAM' 'GAS2' /")), Opm::OpmInputError);
     BOOST_CHECK_THROW(make_schedule(ginjgas_deck(" 'GI1' 'STREAM' /")), Opm::OpmInputError);
+}
+
+namespace
+{
+// gptable_deck with porosity and permeability, so that COMPDAT can connect
+// wells: a well without open connections is shut.
+std::string
+connected_wells_deck(const std::string& schedule_body)
+{
+    auto deck = gptable_deck(schedule_body);
+    deck.insert(deck.find("SCHEDULE"),
+                "PORO\n 1000*0.2 /\nPERMX\n 1000*100 /\nPERMY\n 1000*100 /\n"
+                "PERMZ\n 1000*10 /\n");
+    return deck;
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(Gas_injector_takes_the_GINJGAS_stream_of_its_nearest_group)
+{
+    const auto sched = make_schedule(connected_wells_deck(R"(
+WELLSTRE
+ 'CO2' 0.0 1.0 0.0 /
+ 'LEAN' 0.9 0.1 0.0 /
+/
+WELSPECS
+ 'INJ' 'G1' 1 1 2000 'GAS' /
+ 'OWN' 'G1' 2 2 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+ 'OWN' 2 2 1 1 'OPEN' 1* 1.0 0.2 /
+/
+GINJGAS
+ 'FIELD' 'STREAM' 'CO2' /
+/
+WINJGAS
+ 'OWN' 'STREAM' 'LEAN' /
+/
+WCONINJE
+ 'INJ' 'GAS' 'OPEN' 'RATE' 1000 /
+ 'OWN' 'GAS' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+GINJGAS
+ 'G1' 'STREAM' 'LEAN' /
+/
+TSTEP
+ 1 /
+GINJGAS
+ 'G1' 'GRUP' /
+/
+TSTEP
+ 1 /
+)"));
+
+    // INJ takes the stream of FIELD, then of G1, then of FIELD again once G1
+    // hands the choice back up. OWN keeps its WINJGAS stream throughout.
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 0)[1], 1.0, 1.0e-10);
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 1)[0], 0.9, 1.0e-10);
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 2)[1], 1.0, 1.0e-10);
+    for (const std::size_t step : {0, 1, 2}) {
+        BOOST_CHECK_CLOSE(gas_stream(sched, "OWN", step)[0], 0.9, 1.0e-10);
+    }
+
+    // GINJGAS changes a group, not its wells.
+    for (const std::size_t step : {1, 2}) {
+        BOOST_CHECK(!sched[step].events().hasEvent(ScheduleEvents::INJECTION_UPDATE));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(Gas_injector_follows_its_group_to_a_new_parent)
+{
+    const auto sched = make_schedule(connected_wells_deck(R"(
+WELLSTRE
+ 'CO2' 0.0 1.0 0.0 /
+ 'LEAN' 0.9 0.1 0.0 /
+/
+GRUPTREE
+ 'CO2GRP' 'FIELD' /
+ 'LEANGRP' 'FIELD' /
+ 'CHILD' 'CO2GRP' /
+/
+WELSPECS
+ 'INJ' 'CHILD' 1 1 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+/
+GINJGAS
+ 'CO2GRP' 'STREAM' 'CO2' /
+ 'LEANGRP' 'STREAM' 'LEAN' /
+/
+WCONINJE
+ 'INJ' 'GAS' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+GRUPTREE
+ 'CHILD' 'LEANGRP' /
+/
+TSTEP
+ 1 /
+)"));
+
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 0)[1], 1.0, 1.0e-10);
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 1)[0], 0.9, 1.0e-10);
+}
+
+BOOST_AUTO_TEST_CASE(WINJGAS_stream_takes_precedence_over_the_group_stream)
+{
+    const auto sched = make_schedule(connected_wells_deck(R"(
+WELLSTRE
+ 'CO2' 0.0 1.0 0.0 /
+ 'LEAN' 0.9 0.1 0.0 /
+ 'RICH' 0.5 0.4 0.1 /
+/
+WELSPECS
+ 'INJ' 'G1' 1 1 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+/
+GINJGAS
+ 'FIELD' 'STREAM' 'LEAN' /
+/
+WCONINJE
+ 'INJ' 'GAS' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+WINJGAS
+ 'INJ' 'STREAM' 'CO2' /
+/
+TSTEP
+ 1 /
+GINJGAS
+ 'FIELD' 'STREAM' 'RICH' /
+/
+TSTEP
+ 1 /
+)"));
+
+    using ScheduleEvents::INJECTION_UPDATE;
+
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 0)[0], 0.9, 1.0e-10);
+
+    // A stream of its own updates the injector.
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 1)[1], 1.0, 1.0e-10);
+    BOOST_CHECK(sched[1].wellgroup_events().hasEvent("INJ", INJECTION_UPDATE));
+
+    // A later group stream does not replace it.
+    BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 2)[1], 1.0, 1.0e-10);
+    BOOST_CHECK(!sched[2].wellgroup_events().hasEvent("INJ", INJECTION_UPDATE));
+}
+
+BOOST_AUTO_TEST_CASE(WINJGAS_can_return_to_the_group_stream)
+{
+    using ScheduleEvents::INJECTION_UPDATE;
+
+    // Both two-character abbreviations and a defaulted FLUID select GRUP.
+    for (const auto* fluid : {"'GRUP'", "'GR'", "1*"}) {
+        const auto sched = make_schedule(connected_wells_deck(fmt::format(R"(
+WELLSTRE
+ 'CO2' 0.0 1.0 0.0 /
+ 'LEAN' 0.9 0.1 0.0 /
+/
+WELSPECS
+ 'INJ' 'G1' 1 1 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+/
+GINJGAS
+ 'FIELD' 'STREAM' 'CO2' /
+/
+WINJGAS
+ 'INJ' 'STREAM' 'LEAN' /
+/
+WCONINJE
+ 'INJ' 'GAS' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+WINJGAS
+ 'INJ' {0} /
+/
+TSTEP
+ 1 /
+WINJGAS
+ 'INJ' {0} /
+/
+TSTEP
+ 1 /
+)", fluid)));
+
+        BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 0)[0], 0.9, 1.0e-10);
+        BOOST_CHECK_CLOSE(gas_stream(sched, "INJ", 1)[1], 1.0, 1.0e-10);
+        BOOST_CHECK(sched[1].wellgroup_events().hasEvent("INJ", INJECTION_UPDATE));
+
+        // A well already on the group stream is left alone.
+        BOOST_CHECK(!sched[2].wellgroup_events().hasEvent("INJ", INJECTION_UPDATE));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(WINJGAS_GRUP_without_a_group_stream_is_valid_only_for_shut_injectors)
+{
+    const auto deck = [](const std::string& status) {
+        return connected_wells_deck(fmt::format(R"(
+WELLSTRE
+ 'LEAN' 0.9 0.1 0.0 /
+/
+WELSPECS
+ 'INJ' 'G1' 1 1 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+/
+WINJGAS
+ 'INJ' 'STREAM' 'LEAN' /
+/
+WCONINJE
+ 'INJ' 'GAS' '{}' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+WINJGAS
+ 'INJ' 'GRUP' /
+/
+TSTEP
+ 1 /
+)", status));
+    };
+
+    BOOST_CHECK_EXCEPTION(make_schedule(deck("OPEN")), std::exception, [](const std::exception& e) {
+        return std::string_view{e.what()}.find("INJ has no stream to inject")
+            != std::string_view::npos;
+    });
+
+    const auto shut = make_schedule(deck("SHUT"));
+    BOOST_CHECK(shut[1].gas_injection_stream("INJ") == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(Gas_injector_without_a_stream_stops_the_schedule)
+{
+    const auto deck = [](const std::string& status) {
+        return connected_wells_deck(R"(
+WELLSTRE
+ 'CO2' 0.0 1.0 0.0 /
+/
+WELSPECS
+ 'INJ' 'G1' 1 1 2000 'GAS' /
+/
+COMPDAT
+ 'INJ' 1 1 1 1 'OPEN' 1* 1.0 0.2 /
+/
+WCONINJE
+ 'INJ' 'GAS' ')" + status + R"(' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+)");
+    };
+
+    BOOST_CHECK_EXCEPTION(make_schedule(deck("OPEN")), std::exception, [](const std::exception& e) {
+        return std::string_view{e.what()}.find(
+            "INJ has no stream to inject at report step 0 (2020-01-01)") != std::string_view::npos;
+    });
+
+    const auto reopened = deck("SHUT") + R"(WCONINJE
+ 'INJ' 'GAS' 'OPEN' 'RATE' 1000 /
+/
+TSTEP
+ 1 /
+)";
+    BOOST_CHECK_EXCEPTION(make_schedule(reopened), std::exception, [](const std::exception& e) {
+        return std::string_view{e.what()}.find(
+            "INJ has no stream to inject at report step 1 (2020-01-02)") != std::string_view::npos;
+    });
+
+    // A shut injector is left alone until it opens.
+    const auto shut = make_schedule(deck("SHUT"));
+    BOOST_CHECK(shut[0].gas_injection_stream("INJ") == nullptr);
+
+    // Without COMPS the run injects no composition, so the well needs no stream.
+    auto black_oil = deck("OPEN");
+    const std::string comps = "COMPS\n 3 /\n";
+    black_oil.erase(black_oil.find(comps), comps.size());
+    black_oil.erase(black_oil.find("WELLSTRE"),
+                    black_oil.find("WELSPECS") - black_oil.find("WELLSTRE"));
+    BOOST_CHECK_NO_THROW(make_schedule(black_oil));
 }
 
 
@@ -7603,6 +8123,160 @@ BCPROP
         BOOST_CHECK_EQUAL(bc.size(), 2);
         const auto& bcface0 = bc[0];
         BOOST_CHECK_CLOSE(bcface0.rate * Opm::unit::day, 200, 1e-8 );
+    }
+}
+
+BOOST_AUTO_TEST_CASE(createDeckWithBCTracer) {
+    std::string input = R"(
+START             -- 0
+19 JUN 2007 /
+
+SOLUTION
+
+SCHEDULE
+
+BCPROP
+1 RATE WATER -0.1 /
+/
+BCTRACER
+1 IW1 1.0 /
+1 IW2 0.5 /
+/
+
+DATES             -- 1
+ 10  OKT 2008 /
+/
+BCTRACER
+1 IW1 0.25 /
+/
+)";
+
+    const auto& schedule = make_schedule(input);
+    {
+        const auto& bc = schedule[0].bcstate;
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW1").value(), 1.0);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW2").value(), 0.5);
+        BOOST_CHECK(!bc.tracerConcentration(2, "IW1").has_value());
+    }
+    {
+        const auto& bc = schedule[1].bcstate;
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW1").value(), 0.25);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW2").value(), 0.5);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(createDeckWithBCTracerFreeAndDirichlet) {
+    // BCTRACER together with the BCPROP types that determine the flow from the
+    // simulator (DIRICHLET and FREE), in both orders of BCPROP and BCTRACER
+    std::string input = R"(
+START             -- 0
+19 JUN 2007 /
+
+SOLUTION
+
+SCHEDULE
+
+BCPROP
+1 DIRICHLET WATER 1* 2.0 /
+2 FREE /
+/
+BCTRACER
+1 IW1 1.0 /
+2 IW1 0.5 /
+/
+
+DATES             -- 1
+ 10  OKT 2008 /
+/
+BCTRACER
+3 IW1 0.1 /
+/
+BCPROP
+3 DIRICHLET OIL 1* 5.0 /
+/
+)";
+
+    const auto& schedule = make_schedule(input);
+    {
+        const auto& bc = schedule[0].bcstate;
+        BOOST_CHECK_EQUAL(bc.size(), 2);
+
+        BOOST_CHECK(bc[1].bctype == Opm::BCType::DIRICHLET);
+        BOOST_CHECK(bc[1].component == Opm::BCComponent::WATER);
+        BOOST_REQUIRE(bc[1].pressure.has_value());
+        BOOST_CHECK_CLOSE(*bc[1].pressure, 2.0 * Opm::unit::barsa, 1e-8);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW1").value(), 1.0);
+
+        BOOST_CHECK(bc[2].bctype == Opm::BCType::FREE);
+        BOOST_CHECK(!bc[2].pressure.has_value());
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(2, "IW1").value(), 0.5);
+    }
+    {
+        // BCTRACER before BCPROP: the DIRICHLET face keeps the tracer
+        const auto& bc = schedule[1].bcstate;
+        BOOST_CHECK_EQUAL(bc.size(), 3);
+
+        BOOST_CHECK(bc[3].bctype == Opm::BCType::DIRICHLET);
+        BOOST_CHECK(bc[3].component == Opm::BCComponent::OIL);
+        BOOST_REQUIRE(bc[3].pressure.has_value());
+        BOOST_CHECK_CLOSE(*bc[3].pressure, 5.0 * Opm::unit::barsa, 1e-8);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(3, "IW1").value(), 0.1);
+
+        // the faces from the first step are unchanged
+        BOOST_CHECK(bc[1].bctype == Opm::BCType::DIRICHLET);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(1, "IW1").value(), 1.0);
+        BOOST_CHECK(bc[2].bctype == Opm::BCType::FREE);
+        BOOST_CHECK_EQUAL(bc.tracerConcentration(2, "IW1").value(), 0.5);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(createDeckWithBCTracerSharesFaceWithBCProp) {
+    // BCPROP before BCTRACER (step 0) and BCTRACER before BCPROP (step 1, index 2):
+    // both end up in the same face, and neither overwrites the other
+    std::string input = R"(
+START             -- 0
+19 JUN 2007 /
+
+SOLUTION
+
+SCHEDULE
+
+BCPROP
+1 RATE WATER -0.1 /
+/
+BCTRACER
+1 IW1 1.0 /
+/
+
+DATES             -- 1
+ 10  OKT 2008 /
+/
+BCTRACER
+2 IW1 0.5 /
+/
+BCPROP
+2 RATE WATER 0.2 /
+/
+BCPROP
+1 RATE WATER -0.3 /
+/
+)";
+
+    const auto& schedule = make_schedule(input);
+    {
+        const auto& bc = schedule[0].bcstate;
+        BOOST_CHECK_EQUAL(bc.size(), 1);
+        BOOST_CHECK_CLOSE(bc[1].rate * Opm::unit::day, -0.1, 1e-8);
+        BOOST_CHECK_EQUAL(bc[1].tracerConcentration("IW1").value(), 1.0);
+    }
+    {
+        const auto& bc = schedule[1].bcstate;
+        BOOST_CHECK_EQUAL(bc.size(), 2);
+        BOOST_CHECK_CLOSE(bc[2].rate * Opm::unit::day, 0.2, 1e-8);
+        BOOST_CHECK_EQUAL(bc[2].tracerConcentration("IW1").value(), 0.5);
+        // updating BCPROP keeps the tracer
+        BOOST_CHECK_CLOSE(bc[1].rate * Opm::unit::day, -0.3, 1e-8);
+        BOOST_CHECK_EQUAL(bc[1].tracerConcentration("IW1").value(), 1.0);
     }
 }
 

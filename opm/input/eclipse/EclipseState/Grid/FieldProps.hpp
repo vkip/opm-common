@@ -136,6 +136,7 @@ namespace ALIAS {
 
 namespace GRID {
 static const std::unordered_map<std::string, keyword_info<double>> double_keywords = {{"DISPERC",keyword_info<double>{}.unit_string("Length")},
+                                                                                      {"SIGMAV",  keyword_info<double>{}.unit_string("1/Length*Length")},
                                                                                       {"MINPVV",  keyword_info<double>{}.init(0.0).unit_string("ReservoirVolume").global_kw(true)},
                                                                                       {"MULTPV",  keyword_info<double>{}.init(1.0).mult(true)},
                                                                                       {"NTG",     keyword_info<double>{}.init(1.0)},
@@ -278,6 +279,7 @@ static const std::unordered_map<std::string, keyword_info<double>> double_keywor
                                                                                       {"SSOL",     keyword_info<double>{}},
                                                                                       {"SWAT",     keyword_info<double>{}},
                                                                                       {"SGAS",     keyword_info<double>{}},
+                                                                                      {"SOIL",     keyword_info<double>{}},
                                                                                       {"SMICR",    keyword_info<double>{}.unit_string("Concentration")},
                                                                                       {"SOXYG",    keyword_info<double>{}.unit_string("Concentration")},
                                                                                       {"SUREA",    keyword_info<double>{}.unit_string("Concentration")},

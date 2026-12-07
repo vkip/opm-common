@@ -358,7 +358,12 @@ namespace Opm {
         /// Move COMPDAT connections that lie inside a refinement box into the
         /// innermost LGR covering them (WellConnections::refineIntoLgrs), tagging
         /// the well; wells with a trajectory are left to the replay.
-        void refineConnectionsIntoLgrs(const LgrCollection& lgrs);
+        ///
+        /// \param[in] firstStep First report step to refine. An action
+        ///   rebuilds the report steps from the one it triggers in, so those
+        ///   need refining again.
+        void refineConnectionsIntoLgrs(const LgrCollection& lgrs,
+                                       std::size_t firstStep = 0);
 
         void recomputeTrajectoryConnections
             (const std::vector<std::array<std::array<double,3>, 8>>&                          cellCorners,
@@ -652,6 +657,7 @@ namespace Opm {
         void addWell(const std::string& wellName, const DeckRecord& record,
                     std::size_t timeStep, ConnectionOrder connection_order);
         void checkIfAllConnectionsIsShut(std::size_t reportStep);
+        void checkGasInjectionStreams(std::size_t report_step) const;
         void end_report(std::size_t report_step);
         /// \param welsegs_wells All wells with a WELSEGS entry for checks.
         /// \param compegs_wells All wells with a COMPSEGS entry for checks.
@@ -668,7 +674,12 @@ namespace Opm {
                            std::unordered_map<std::string, double>& wpimult_global_factor,
                            WelSegsSet* welsegs_wells = nullptr,
                            std::set<std::string>* compsegs_wells = nullptr,
-                           std::set<std::string>* comptraj_wells = nullptr);
+                           std::set<std::string>* comptraj_wells = nullptr,
+                           std::set<std::string>* connection_order_wells = nullptr);
+
+        /// Order the connections of a set of wells in the current
+        /// (back) schedule state.
+        void orderConnections(const std::set<std::string>& well_names);
 
         void internalWELLSTATUSACTIONXFromPYACTION(const std::string& well_name, std::size_t report_step, const std::string& wellStatus);
         void prefetchPossibleFutureConnections(const ScheduleGrid& grid, const DeckKeyword& keyword,

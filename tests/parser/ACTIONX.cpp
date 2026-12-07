@@ -1515,6 +1515,63 @@ END
     BOOST_CHECK_EQUAL(connections.size(), 3);
 }
 
+BOOST_AUTO_TEST_CASE(Action_WELOPEN_WellWithoutControlMode)
+{
+    const auto deck_string = std::string{ R"(
+GRID
+PORO
+    1000*0.1 /
+PERMX
+    1000*1 /
+PERMY
+    1000*0.1 /
+PERMZ
+    1000*0.01 /
+SCHEDULE
+
+WELSPECS
+    'PROD1' 'G1'  1 1 10 'OIL' /
+    'PROD2' 'G1'  2 2 10 'OIL' /
+/
+
+COMPDAT
+ 'PROD1'  1  1   1   3 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
+ 'PROD2'  2  2   1   3 'OPEN' 1*   32.948   0.311  3047.839 1*  1*  'X'  22.100 /
+/
+
+WCONPROD
+ 'PROD2' 'SHUT' 'BHP' 5* 100.0 /
+/
+
+ACTIONX
+'A' /
+FPR < 100 /
+/
+
+WELOPEN
+  'PROD1' 'OPEN' 5* /
+  'PROD2' 'OPEN' 5* /
+/
+
+ENDACTIO
+
+TSTEP
+10 /
+END
+)"};
+
+    Schedule sched = make_schedule(deck_string);
+    const auto& action1 = sched[0].actions.get()["A"];
+
+    Action::Result action_result(true);
+    sched.applyAction(0, action1, action_result.matches(),
+                      std::unordered_map<std::string,double>{}, true);
+
+    // PROD1 has not been given a control mode, so the action leaves it shut.
+    BOOST_CHECK(sched.getWell("PROD1", 1).getStatus() == Well::Status::SHUT);
+    BOOST_CHECK(sched.getWell("PROD2", 1).getStatus() == Well::Status::OPEN);
+}
+
 BOOST_AUTO_TEST_CASE(Action_WELPI)
 {
     const auto deck_string = std::string{ R"(
@@ -2297,5 +2354,69 @@ END
         const auto sim_update = apply("ORAT_ONLY");
         BOOST_CHECK_EQUAL(sim_update.thp_respecified_wells.count("PROD1"), 0);
         BOOST_CHECK_EQUAL(sim_update.affected_wells.count("PROD1"), 1);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(Action_WINJMULT)
+{
+    const auto deck_string = std::string{ R"(
+RUNSPEC
+OIL
+WATER
+GRID
+PORO
+    1000*0.1 /
+PERMX
+    1000*1 /
+PERMY
+    1000*1 /
+PERMZ
+    1000*1 /
+SCHEDULE
+
+WELSPECS
+    'INJ1' 'G1'  5 5 1* 'WATER' /
+/
+
+COMPDAT
+ 'INJ1'  5  5   1   3 'OPEN' 1* 100 /
+/
+
+WCONINJE
+ 'INJ1' 'WATER' 'OPEN' 'RATE' 1000 /
+/
+
+ACTIONX
+'FRAC' /
+FPR < 100 /
+/
+WINJMULT
+ 'INJ1' 280.0 0.2 'CREV' 5 5 2 /
+/
+ENDACTIO
+
+TSTEP
+10 /
+END
+)"};
+
+    Schedule sched = make_schedule(deck_string);
+    BOOST_CHECK(!sched.getWell("INJ1", 0).hasActiveInjMult());
+
+    const Action::Result action_result(true);
+    const auto sim_update = sched.applyAction(0, sched[0].actions.get()["FRAC"],
+                                              action_result.matches(),
+                                              std::unordered_map<std::string,double>{}, true);
+
+    // The simulator only refreshes affected wells within a report step
+    BOOST_CHECK_EQUAL(sim_update.affected_wells.count("INJ1"), 1);
+
+    for (const std::size_t step : { 0, 1 }) {
+        const auto& well = sched.getWell("INJ1", step);
+        BOOST_CHECK(well.hasActiveInjMult());
+        BOOST_CHECK(well.getInjMultMode() == Well::InjMultMode::CREV);
+        for (const auto& conn : well.getConnections()) {
+            BOOST_CHECK_EQUAL(conn.activeInjMult(), conn.getK() == 1);
+        }
     }
 }
