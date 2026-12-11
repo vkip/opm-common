@@ -6484,9 +6484,9 @@ public:
               SummaryState&                st,
               const bool                   restart_only_vectors) const;
 
-    bool udqOrActionUsesConnectionOrSegmentValues() const
+    bool isRestartOnlyValue(const std::string& key) const
     {
-        return this->udq_action_conn_seg_;
+        return this->restart_only_parameters_.contains(key);
     }
 
     void internal_store(const SummaryState& st,
@@ -6529,7 +6529,6 @@ private:
     // Connection and segment rates, ratios and pressures needed only in
     // restart files (not totals, which accumulate every step).
     std::unordered_map<std::string, EvalPtr> restart_only_parameters_{};
-    bool udq_action_conn_seg_{false};
     std::vector<std::string> valueKeys_{};
     std::vector<std::string> valueUnits_{};
     std::vector<MiniStep>    unwritten_{};
@@ -7130,11 +7129,6 @@ configureUDQ(const EclipseState& es,
             continue;
         }
 
-        using Cat = Opm::EclIO::SummaryNode::Category;
-        if ((node.category == Cat::Connection) || (node.category == Cat::Segment)) {
-            this->udq_action_conn_seg_ = true;
-        }
-
         // A restart-only vector that a UDQ or an action needs is evaluated
         // at every step.
         if (auto pos = this->restart_only_parameters_.find(node.unique_key());
@@ -7334,9 +7328,12 @@ void Summary::eval(const int                    report_step,
     this->pImpl_->eval(sim_step, secs_elapsed, values, st, restart_only_vectors);
 }
 
-bool Summary::udqOrActionUsesConnectionOrSegmentValues() const
+SummaryState Summary::withoutRestartOnlyValues(const SummaryState& st) const
 {
-    return this->pImpl_->udqOrActionUsesConnectionOrSegmentValues();
+    return st.withoutConnectionAndSegmentValues([this](const std::string& key)
+    {
+        return this->pImpl_->isRestartOnlyValue(key);
+    });
 }
 
 Summary::~Summary() = default;

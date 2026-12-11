@@ -341,9 +341,11 @@ public:
               SummaryState&                summary_state,
               const bool                   restart_only_vectors) const;
 
-    /// Whether any UDQ or ACTIONX condition uses connection or segment
-    /// level summary values.
-    bool udqOrActionUsesConnectionOrSegmentValues() const;
+    /// A copy of a summary state without the values that only restart
+    /// files use, e.g., for processes that do not write restart files.
+    /// Values in the SUMMARY section or used by a UDQ or an action are
+    /// kept.
+    SummaryState withoutRestartOnlyValues(const SummaryState& st) const;
 
     /// Write all current summary vector buffers to output files.
     ///
