@@ -194,6 +194,12 @@ Connections::applyVertexMerges(const std::unordered_map<VertexID, VertexID>& ver
     sorted_unique_vertices.insert(i_.begin(), i_.end());
     sorted_unique_vertices.insert(j_.begin(), j_.end());
 
+    // A merged group whose connections were all internal to the group has no
+    // connections left, but it is still a vertex of the graph.
+    for (const auto& [vertex, root] : vertex_merges) {
+        sorted_unique_vertices.insert(root);
+    }
+
     // Generate direct mapping from old to compact vertex IDs
     std::unordered_map<VertexID, VertexID> vertex_map;
     vertex_map.reserve(sorted_unique_vertices.size());

@@ -26,6 +26,8 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 BOOST_AUTO_TEST_SUITE(No_Self_Connections)
 
@@ -298,6 +300,47 @@ BOOST_AUTO_TEST_CASE(Directed_Graph_With_Merges)
     {
         const auto& ja = graph.columnIndices();
         const auto expect = std::vector { 1, 2, 3, 2 };
+        BOOST_CHECK_EQUAL_COLLECTIONS(ja.begin(), ja.end(), expect.begin(), expect.end());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(Group_Without_External_Connections)
+{
+    auto graph = CSRGraph{};
+
+    // +-----+-----+-----+   +-----+-----+
+    // |  0  |  1  |  2  |   |  3  |  4  |
+    // +-----+-----+-----+   +-----+-----+
+    //
+    // Merging 3 and 4 removes their only connections, but the merged
+    // vertex must remain in the graph, without neighbours.
+
+    for (const auto& [i, j] : std::vector<std::pair<int, int>> {{0, 1}, {1, 2}, {3, 4}}) {
+        graph.addConnection(i, j);
+        graph.addConnection(j, i);
+    }
+
+    graph.addVertexGroup({3, 4});
+
+    // => CSR: IA = [ 0,   1,     3,  4,  4 ]
+    //         JA = [ 1  | 0, 2 | 1 |   ]
+
+    graph.compress(graph.applyVertexMerges());
+
+    BOOST_CHECK_EQUAL(graph.numVertices(), std::size_t{4});
+    BOOST_CHECK_EQUAL(graph.numEdges(), std::size_t{4});
+    BOOST_CHECK_EQUAL(graph.getFinalVertexID(3), 3);
+    BOOST_CHECK_EQUAL(graph.getFinalVertexID(4), 3);
+
+    {
+        const auto& ia = graph.startPointers();
+        const auto expect = std::vector { 0, 1, 3, 4, 4 };
+        BOOST_CHECK_EQUAL_COLLECTIONS(ia.begin(), ia.end(), expect.begin(), expect.end());
+    }
+
+    {
+        const auto& ja = graph.columnIndices();
+        const auto expect = std::vector { 1, 0, 2, 1 };
         BOOST_CHECK_EQUAL_COLLECTIONS(ja.begin(), ja.end(), expect.begin(), expect.end());
     }
 }
