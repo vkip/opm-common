@@ -138,6 +138,12 @@ public:
         return 0.0;
     }
 
+    //! No WAG hysteresis without hysteresis.
+    Scalar SnTrappedWAG() const
+    {
+        return -1.0;
+    }
+
     Scalar SnStranded([[maybe_unused]] Scalar sg, [[maybe_unused]] Scalar krg) const
     {
         return 0.0;
